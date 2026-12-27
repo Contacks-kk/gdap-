@@ -1,0 +1,72 @@
+// 全局 CSS 变量
+@import "./variables.css";
+// Transition
+@import "./transition.scss";
+// Element Plus 基础样式
+@import "./element-plus.css";
+@import "./element-plus.scss";
+// 注册多主题
+@import "./theme/register.scss";
+// Shadcn / Vben v5 Zinc 极简令牌与 Element Plus 深度覆写（置于最后确保最高优先级）
+@import "./shadcn-zinc.scss";
+// Mixins
+@import "./mixins.scss";
+// View Transition
+@import "./view-transition.scss";
+
+// 业务页面统一容器：留白克制、居中限宽
+.app-container {
+  padding: 24px;
+  max-width: 1440px;
+  margin: 0 auto;
+}
+
+@media screen and (max-width: 640px) {
+  .app-container {
+    padding: 16px;
+  }
+}
+
+html {
+  height: 100%;
+  &.grey-mode {
+    filter: grayscale(1);
+  }
+  &.color-weakness {
+    filter: invert(0.8);
+  }
+}
+
+body {
+  height: 100%;
+  color: var(--z-ink);
+  background-color: var(--z-bg);
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-font-smoothing: antialiased;
+  font-family:
+    Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    Arial, sans-serif;
+  @extend %scrollbar;
+}
+
+#app {
+  height: 100%;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+a,
+a:focus,
+a:hover {
+  color: inherit;
+  outline: none;
+  text-decoration: none;
+}
+
+div:focus {
+  outline: none;
+}

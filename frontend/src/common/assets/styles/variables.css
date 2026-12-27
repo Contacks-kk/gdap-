@@ -1,0 +1,67 @@
+/* 全局 CSS 变量 — Cloudflare Signal Orange Theme */
+
+:root {
+  /* Body */
+  --v3-body-text-color: var(--z-ink);
+  --v3-body-bg-color: var(--z-bg);
+
+  /* Header 区域 = NavigationBar 组件 (+ 可选 TagsView) */
+  --v3-navigationbar-height: 52px;
+  --v3-tagsview-height: 36px;
+  --v3-header-border-bottom-width: 1px;
+  --v3-header-height: calc(
+    var(--v3-navigationbar-height) + var(--v3-tagsview-height) + var(--v3-header-border-bottom-width)
+  );
+  --v3-header-bg-color: var(--z-surface);
+  --v3-header-box-shadow: none;
+  --v3-header-border-bottom: 1px solid var(--z-border);
+  --v3-navigationbar-text-color: var(--z-ink-secondary);
+
+  /* Sidebar 组件（纯净白/石墨暗色侧栏 + 信号橙指示条） */
+  --v3-sidebar-width: 236px;
+  --v3-sidebar-hide-width: 60px;
+  --v3-sidebar-border-right: 1px solid var(--z-border);
+  --v3-sidebar-menu-item-height: 36px;
+  --v3-sidebar-menu-tip-line-bg-color: var(--z-brand);
+  --v3-sidebar-menu-bg-color: var(--z-surface);
+  --v3-sidebar-menu-hover-bg-color: var(--z-muted);
+  --v3-sidebar-menu-text-color: var(--z-ink-secondary);
+  --v3-sidebar-menu-active-text-color: var(--z-accent-text);
+
+  /* TagsView 组件（默认隐藏，开启后保持淡橙激活细线风格） */
+  --v3-tagsview-text-color: var(--z-ink-secondary);
+  --v3-tagsview-tag-active-text-color: var(--z-accent-text);
+  --v3-tagsview-tag-bg-color: var(--z-surface);
+  --v3-tagsview-tag-active-bg-color: var(--z-accent-soft);
+  --v3-tagsview-tag-border-radius: 4px;
+  --v3-tagsview-tag-border-color: var(--z-border);
+  --v3-tagsview-tag-active-border-color: var(--z-accent-border);
+  --v3-tagsview-tag-icon-hover-bg-color: rgba(243, 128, 32, 0.14);
+  --v3-tagsview-tag-icon-hover-color: var(--z-accent-text);
+  --v3-tagsview-contextmenu-text-color: var(--z-ink);
+  --v3-tagsview-contextmenu-hover-text-color: var(--z-accent-text);
+  --v3-tagsview-contextmenu-bg-color: var(--z-surface);
+  --v3-tagsview-contextmenu-hover-bg-color: var(--z-accent-soft);
+  --v3-tagsview-contextmenu-box-shadow: 0 8px 24px rgba(29, 31, 32, 0.08);
+
+  /* Hamburger & RightPanel */
+  --v3-hamburger-text-color: var(--z-ink);
+  --v3-rightpanel-button-bg-color: var(--z-primary);
+}
+
+/* 内容区放大时，将不需要的组件隐藏 */
+body.content-large {
+  --v3-header-height: var(--v3-tagsview-height);
+  --v3-navigationbar-height: 0px;
+  --v3-sidebar-width: 0px;
+  --v3-sidebar-hide-width: 0px;
+}
+
+/* 内容区全屏时，将不需要的组件隐藏 */
+body.content-full {
+  --v3-header-height: 0px;
+  --v3-navigationbar-height: 0px;
+  --v3-sidebar-width: 0px;
+  --v3-sidebar-hide-width: 0px;
+  --v3-tagsview-height: 0px;
+}

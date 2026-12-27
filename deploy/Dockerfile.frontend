@@ -1,0 +1,58 @@
+# ==============================================================================
+# GDAP Frontend Dockerfile (Node 22 + npm Build / Nginx Alpine Runtime)
+# Build context: repository root (D:\Project\zbb\GraduationProject)
+# ==============================================================================
+
+# ---------- Stage 1: Frontend Build ----------
+FROM node:22-alpine AS builder
+
+WORKDIR /build
+
+# 禁用 husky git hooks，避免无 .git 目录的容器构建报错
+ENV HUSKY=0 \
+    CI=true
+
+# 可选自定义 npm 镜像源（默认与 frontend/.npmrc 保持一致，使用 npmmirror）
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+ARG VITE_APP_TITLE="链签存证 · 劳动合同电子签署与可信存证平台"
+ARG VITE_BASE_URL=/api
+ARG VITE_PUBLIC_PATH=/
+ARG VITE_ROUTER_HISTORY=html5
+
+ENV VITE_APP_TITLE=${VITE_APP_TITLE} \
+    VITE_BASE_URL=${VITE_BASE_URL} \
+    VITE_PUBLIC_PATH=${VITE_PUBLIC_PATH} \
+    VITE_ROUTER_HISTORY=${VITE_ROUTER_HISTORY}
+
+# 优先拷贝 npm 依赖清单与 lockfile（frontend 实测使用 npm + package-lock.json）利用构建缓存
+COPY frontend/package.json frontend/package-lock.json frontend/.npmrc* ./
+RUN npm ci --registry="${NPM_REGISTRY}" --no-audit --no-fund
+
+# 仅拷贝构建所需源码与配置，避免无 .dockerignore 时将宿主机 node_modules / dist 拷入容器
+COPY frontend/index.html frontend/tsconfig.json frontend/uno.config.ts frontend/vite.config.ts ./
+COPY frontend/.env frontend/.env.production ./
+COPY frontend/public ./public
+COPY frontend/src ./src
+COPY frontend/types ./types
+
+RUN npm run build
+
+# ---------- Stage 2: Nginx Static Hosting & Reverse Proxy ----------
+FROM nginx:1.27-alpine AS runtime
+
+ENV TZ=Asia/Shanghai
+
+RUN apk add --no-cache tzdata \
+    && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
+    && echo "Asia/Shanghai" > /etc/timezone \
+    && rm -f /etc/nginx/conf.d/default.conf
+
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=builder /build/dist /usr/share/nginx/html
+
+EXPOSE 80
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+    CMD wget -qO- http://127.0.0.1/healthz >/dev/null 2>&1 || exit 1
+
+CMD ["nginx", "-g", "daemon off;"]

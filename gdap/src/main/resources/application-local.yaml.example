@@ -1,0 +1,73 @@
+# ==============================================================================
+# GDAP 本地私密启动配置模板（Spring Profile: local）
+# 使用方法：
+#   1. 复制本文件为同目录下的 application-local.yaml（已被 gdap/.gitignore 忽略）
+#   2. 填入你自己的真实数据库/Redis 密码（严禁提交 application-local.yaml 到 Git！）
+#   3. IDEA 运行 GdapApplication 时在 VM options 或 Active profiles 指定：local
+#      或命令行执行：mvn spring-boot:run -Dspring-boot.run.profiles=local
+# ==============================================================================
+
+server:
+  port: 8080
+
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    # 服务器 123.206.122.210 的 PG 17.11 容器 aihot-db-1 当前 ssl=off，本地直连须使用 prefer 或 disable
+    # 注：需先以超级用户 aihot 初始化 gdap 数据库与 gdap_app 账号
+    url: jdbc:postgresql://123.206.122.210:5432/gdap?currentSchema=public&sslmode=prefer&useUnicode=true&characterEncoding=utf8
+    username: gdap_app
+    password: ""
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 10000
+  data:
+    redis:
+      # 本地直连 123.206.122.210:6379 实际访问的是公网 redis-dev (8.12.0)；
+      # 内网 aihot-redis-1 (7.4.12, 172.18.0.3:6379) 的 db0 存有 AIHOT 业务数据，GDAP 固定使用 db1 隔离。
+      host: 123.206.122.210
+      port: 6379
+      database: 1
+      password: ""
+      timeout: 2000ms
+      repositories:
+        enabled: false
+
+management:
+  health:
+    redis:
+      enabled: false
+
+gdap:
+  storage:
+    # 本地合同 PDF 不可变版本存储目录（已被 .gitignore 忽略）
+    base-dir: ./data/storage
+  jwt:
+    # 留空自动生成临时密钥；如需重启后保留登录态可填写 >=32 字节自定义密钥
+    secret: ""
+    expiration-seconds: 7200
+  redis:
+    # false = 本地内存降级模式（零 Redis 依赖）；如需联调 Redis 请改为 true 并同步开启上方 health.redis
+    enabled: false
+  blockchain:
+    # 锁定 FISCO BCOS 2.x（fisco-bcos-java-sdk:2.9.1）
+    # mode: local 可在无区块链节点时直接本地启动并完成完整签章/存证/验真演示
+    # 切换真实链时改为 mode: fisco 并补全下方 fisco 证书与合约地址
+    mode: local
+    network-name: FISCO-BCOS-2.x
+    group-id: 1
+    fisco:
+      peers: 127.0.0.1:20200
+      cert-path: conf
+      account-pem-path: ""
+      contract-address: ""
+      use-sm-crypto: false
+  pdf:
+    # 留空自动探测系统 CJK 字体（Windows 自动匹配 simhei.ttf/msyh.ttc；
+    # Linux 容器路径为 /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc）；填 NONE 可强制 ASCII 兜底
+    cjk-font-path: ""
+
+logging:
+  level:
+    com.lxr.gdap: DEBUG

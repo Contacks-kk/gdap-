@@ -1,0 +1,75 @@
+# ==============================================================================
+# GDAP Backend Dockerfile (Spring Boot 3.5.x / Java 21 / Multi-stage / Non-root)
+# Build context: repository root (D:\Project\zbb\GraduationProject)
+# ==============================================================================
+
+# ---------- Stage 1: Maven Build ----------
+FROM maven:3.9-eclipse-temurin-21-alpine AS builder
+
+WORKDIR /build
+
+# 优先拷贝 pom.xml 利用层缓存拉取依赖
+COPY gdap/pom.xml ./pom.xml
+RUN mvn -B -q dependency:go-offline
+
+# 拷贝源码并打包可执行 Fat JAR
+COPY gdap/src ./src
+RUN mvn -B clean package -DskipTests \
+    && JAR_FILE="$(find target -maxdepth 1 -type f -name '*.jar' ! -name '*.original' | head -n 1)" \
+    && test -n "$JAR_FILE" \
+    && cp "$JAR_FILE" /build/app.jar
+
+# ---------- Stage 2: Debian/Ubuntu glibc JRE 21 Runtime ----------
+# 说明：
+#   1. 采用 Ubuntu 22.04 (glibc) 基础镜像，兼容 fisco-bcos-java-sdk 2.9.1 的 Netty TLS 原生库；
+#   2. 安装轻量 TrueType 中文字体包 fonts-wqy-zenhei（~16MB，含 glyf 轮廓表，与 Apache PDFBox 3.0.1
+#      PDType0Font 子集嵌入 100% 兼容；注：fonts-noto-cjk 的 OpenType CFF .ttc 无 glyf 表，PDFBox 3.0.1
+#      TrueTypeEmbedder 子集嵌入会回退至 ASCII 模式）；
+#   3. 显式配置 GDAP_PDF_CJK_FONT_PATH，与后端 PdfStampService 字体路径清单完全对齐。
+FROM eclipse-temurin:21-jre-jammy AS runtime
+
+ARG APP_UID=10001
+ARG APP_GID=10001
+
+ENV TZ=Asia/Shanghai \
+    SPRING_PROFILES_ACTIVE=prod \
+    SERVER_PORT=8080 \
+    GDAP_STORAGE_DIR=/app/data/storage \
+    GDAP_PDF_CJK_FONT_PATH=/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc \
+    JAVA_OPTS="-Xms256m -Xmx512m -XX:+UseG1GC"
+
+# 安装时区数据、CA 证书、字体管理、中文字体包（TrueType CJK）以及健康检查/网络诊断工具
+RUN DEBIAN_FRONTEND=noninteractive apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        tzdata \
+        ca-certificates \
+        fontconfig \
+        fonts-wqy-zenhei \
+        curl \
+        netcat-openbsd \
+    && ln -snf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
+    && echo "Asia/Shanghai" > /etc/timezone \
+    && test -f /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc \
+    && fc-cache -f \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid "${APP_GID}" gdap \
+    && useradd --system --uid "${APP_UID}" --gid gdap --home-dir /app --shell /usr/sbin/nologin gdap \
+    && mkdir -p /app/data/storage /app/fisco-conf /app/logs \
+    && chown -R gdap:gdap /app
+
+WORKDIR /app
+
+COPY --from=builder --chown=gdap:gdap /build/app.jar /app/app.jar
+
+# 持久化挂载点：用于保存电子合同 PDF 与签署图片
+VOLUME ["/app/data/storage"]
+
+USER gdap
+
+EXPOSE 8080
+
+# 后端公开健康检查端点为 GET /api/health（已在 SecurityConfig 放行，无需鉴权）
+HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
+    CMD curl -fsS "http://127.0.0.1:${SERVER_PORT:-8080}/api/health" >/dev/null || exit 1
+
+ENTRYPOINT ["sh", "-c", "exec java ${JAVA_OPTS} -Djava.security.egd=file:/dev/./urandom -jar /app/app.jar"]

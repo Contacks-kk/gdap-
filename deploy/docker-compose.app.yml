@@ -1,0 +1,149 @@
+# ==============================================================================
+# GDAP 应用层 Docker Compose 编排模板
+# 安全红线：
+#   - 仅编排本项目 gdap-backend 与 gdap-frontend 两个应用容器
+#   - 严禁在本文件中定义 postgres / redis / caddy 服务，绝不覆盖、停止或重建服务器现有容器
+#   - 通过 external network (实测为 aihot_default) 只读接入现有 aihot-db-1 / aihot-redis-1
+# 使用前准备：
+#   cp deploy/.env.example deploy/.env && chmod 600 deploy/.env
+# 校验配置：
+#   docker compose -f deploy/docker-compose.app.yml --env-file deploy/.env config
+# ==============================================================================
+
+name: gdap-app
+
+services:
+  gdap-backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    image: gdap-backend:${APP_TAG:-latest}
+    container_name: gdap-backend
+    restart: unless-stopped
+    # 服务器 3.6GiB RAM + 已配置 4.0GiB 持久化 Swap (vm.swappiness=10) + 纯 4 节点 FISCO 2.9.1 (~69MiB RSS)
+    # 限制单容器内存上限与 JVM 堆 (-Xms256m -Xmx512m)，保护共享宿主机上的 aihot-* 与 aihot-db-1
+    mem_limit: 1024m
+    env_file:
+      - ./.env
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      SERVER_PORT: ${SERVER_PORT:-8080}
+      # JVM 内存上限对齐 -Xms256m -Xmx512m（Dockerfile.backend 入口通过 JAVA_OPTS 注入）
+      JAVA_OPTS: ${JAVA_OPTS:--Xms256m -Xmx512m -XX:+UseG1GC}
+      SPRINGDOC_ENABLED: ${SPRINGDOC_ENABLED:-false}
+      # 与后端 application.yaml / application-prod.yaml 真实环境变量逐项对齐
+      DB_HOST: ${DB_HOST:?DB_HOST must be set in .env}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:-gdap}
+      # 实测 aihot-db-1 当前 ssl=off，默认 prefer 避免启动失败（如后续开启 PG TLS 可改为 require）
+      DB_SSLMODE: ${DB_SSLMODE:-prefer}
+      DB_USERNAME: ${DB_USERNAME:-gdap_app}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+      REDIS_ENABLED: ${REDIS_ENABLED:-true}
+      REDIS_HOST: ${REDIS_HOST:?REDIS_HOST must be set in .env}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      # 实测 aihot-redis-1 db0 已被 aihot 使用，默认使用 db1 隔离
+      REDIS_DB: ${REDIS_DB:-1}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      JWT_EXPIRATION_SECONDS: ${JWT_EXPIRATION_SECONDS:-7200}
+      GDAP_STORAGE_MODE: ${GDAP_STORAGE_MODE:-local}
+      GDAP_STORAGE_DIR: ${GDAP_STORAGE_DIR:-/app/data/storage}
+      GDAP_S3_ENDPOINT: ${GDAP_S3_ENDPOINT:-}
+      GDAP_S3_REGION: ${GDAP_S3_REGION:-garage}
+      GDAP_S3_ACCESS_KEY: ${GDAP_S3_ACCESS_KEY:-}
+      GDAP_S3_SECRET_KEY: ${GDAP_S3_SECRET_KEY:-}
+      GDAP_S3_PRIVATE_BUCKET: ${GDAP_S3_PRIVATE_BUCKET:-gdap-private}
+      GDAP_S3_PUBLIC_BUCKET: ${GDAP_S3_PUBLIC_BUCKET:-gdap-public}
+      GDAP_S3_PUBLIC_BASE_URL: ${GDAP_S3_PUBLIC_BASE_URL:-}
+      GDAP_S3_FORCE_PATH_STYLE: ${GDAP_S3_FORCE_PATH_STYLE:-true}
+      GDAP_PDF_CJK_FONT_PATH: ${GDAP_PDF_CJK_FONT_PATH:-/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc}
+      BLOCKCHAIN_MODE: ${BLOCKCHAIN_MODE:-fisco}
+      BLOCKCHAIN_NETWORK: ${BLOCKCHAIN_NETWORK:-FISCO-BCOS-2.x}
+      FISCO_GROUP_ID: ${FISCO_GROUP_ID:-1}
+      # 宿主机纯 4 节点 FISCO BCOS 2.9.1 将 channel_listen_ip 收敛至 docker0 网桥 172.17.0.1:20200..20203（不监听 0.0.0.0）
+      # 容器通过 host.docker.internal:20200 直连宿主机 node0（可按需逗号追加 :20201..:20203）
+      FISCO_PEERS: ${FISCO_PEERS:-host.docker.internal:20200}
+      FISCO_CERT_PATH: ${FISCO_CERT_PATH:-/app/fisco-conf}
+      FISCO_ACCOUNT_PEM_PATH: ${FISCO_ACCOUNT_PEM_PATH:-}
+      FISCO_CONTRACT_ADDRESS: ${FISCO_CONTRACT_ADDRESS:-}
+      FISCO_USE_SM_CRYPTO: ${FISCO_USE_SM_CRYPTO:-false}
+    volumes:
+      # 持久化卷：合同 PDF、签章图片（由非 root 用户 UID 10001 读写）
+      - gdap_storage:/app/data/storage
+      # 只读挂载宿主机真实 FISCO BCOS 2.9.1 SDK 证书目录（已授权 root:10001，目录 750 / sdk.key 640，容器 UID 10001 只读）
+      # 节点日志策略已在宿主机收敛为 level=warning、max_log_file_size=20MB，并由每日 cron 清理 >7 天旧日志
+      - ${FISCO_HOST_CONF_DIR:-/opt/fisco/nodes/127.0.0.1/sdk}:/app/fisco-conf:ro
+    # 不向宿主机暴露后端端口（避免与宿主机端口冲突），仅在 gdap-internal 内由 gdap-frontend Nginx 反代访问
+    expose:
+      - "${SERVER_PORT:-8080}"
+    extra_hosts:
+      # 解析为宿主机 docker0 网桥网关 172.17.0.1，用于容器内安全直连宿主机 FISCO 2.9.1 channel 端口 (172.17.0.1:20200..20203)
+      - "host.docker.internal:host-gateway"
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - gdap-internal
+      - infra-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${SERVER_PORT:-8080}/api/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  gdap-frontend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.frontend
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
+        VITE_APP_TITLE: ${VITE_APP_TITLE:-链签存证 · 劳动合同电子签署与可信存证平台}
+        VITE_BASE_URL: ${VITE_BASE_URL:-/api}
+        VITE_PUBLIC_PATH: ${VITE_PUBLIC_PATH:-/}
+        VITE_ROUTER_HISTORY: ${VITE_ROUTER_HISTORY:-html5}
+    image: gdap-frontend:${APP_TAG:-latest}
+    container_name: gdap-frontend
+    restart: unless-stopped
+    mem_limit: 128m
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    depends_on:
+      gdap-backend:
+        condition: service_healthy
+    # 默认仅监听宿主机回环 127.0.0.1:18080，避免与现有 aihot-caddy-1 (80/443) 冲突
+    ports:
+      - "${APP_BIND_IP:-127.0.0.1}:${APP_HTTP_PORT:-18080}:80"
+    security_opt:
+      - no-new-privileges:true
+    # 最小权限原则：前端容器仅接入内部应用网，不直接接入数据库/Redis 所在的 aihot_default 网络
+    networks:
+      - gdap-internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+volumes:
+  gdap_storage:
+    name: gdap_storage
+
+networks:
+  gdap-internal:
+    driver: bridge
+  infra-net:
+    external: true
+    name: ${INFRA_DOCKER_NETWORK:?INFRA_DOCKER_NETWORK must be set in .env}

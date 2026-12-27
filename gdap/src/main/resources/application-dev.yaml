@@ -1,0 +1,69 @@
+# ==============================================================================
+# GDAP 开发环境配置（Spring Profile: dev）
+# 重要提醒：严禁在本文件写入任何真实密码或密钥，所有敏感凭据一律使用环境变量或
+# 复制 application-local.yaml.example -> application-local.yaml（已 gitignore）。
+# ==============================================================================
+
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    # 服务器 123.206.122.210 的 PostgreSQL 容器 aihot-db-1 为 PG 17.11，当前 ssl=off：
+    # dev 默认必须使用 prefer 或 disable（切勿设为 require，否则本地直连失败）。
+    # 注：当前容器超级用户为 aihot，业务库 gdap 与账号 gdap_app 需先由初始化脚本创建。
+    url: jdbc:postgresql://${DB_HOST:123.206.122.210}:${DB_PORT:5432}/${DB_NAME:gdap}?currentSchema=public&sslmode=${DB_SSLMODE:prefer}&useUnicode=true&characterEncoding=utf8
+    username: ${DB_USERNAME:gdap_app}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 10000
+  data:
+    redis:
+      # 服务器 123.206.122.210 存在两个 Redis 实例：
+      # 1) aihot-redis-1 (7.4.12，仅 Docker 内网 172.18.0.3:6379，无密码，db0 已有 AIHOT 业务 key)
+      # 2) redis-dev (8.12.0，监听公网 0.0.0.0:6379) -> 本地直连 123.206.122.210:6379 实际连的是 redis-dev
+      # GDAP 统一默认使用 database=1，绝不碰 db0。
+      host: ${REDIS_HOST:123.206.122.210}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DB:1}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000ms
+      repositories:
+        enabled: false
+
+management:
+  health:
+    redis:
+      enabled: ${REDIS_ENABLED:false}
+
+gdap:
+  storage:
+    # 本地合同 PDF 版本与电子签章落盘目录（写一次不可覆盖）
+    base-dir: ${GDAP_STORAGE_DIR:./data/storage}
+  jwt:
+    # dev 留空时启动期自动生成临时 HS256 密钥；也可通过环境变量 JWT_SECRET 指定 >=32 字节密钥
+    secret: ${JWT_SECRET:}
+    expiration-seconds: ${JWT_EXPIRATION_SECONDS:7200}
+  redis:
+    # 本地开发默认关闭 Redis，优雅降级到本地内存缓存与锁，无需 Redis 密码即可零阻塞启动
+    enabled: ${REDIS_ENABLED:false}
+  blockchain:
+    # 锁定使用 FISCO BCOS 2.x（fisco-bcos-java-sdk:2.9.1）
+    # mode=local 默认零外部节点依赖启动；切换为 fisco 时请配置下方 group-id / peers / cert-path / contract-address
+    mode: ${BLOCKCHAIN_MODE:local}
+    network-name: ${BLOCKCHAIN_NETWORK:FISCO-BCOS-2.x}
+    group-id: ${FISCO_GROUP_ID:1}
+    fisco:
+      peers: ${FISCO_PEERS:127.0.0.1:20200}
+      cert-path: ${FISCO_CERT_PATH:conf}
+      account-pem-path: ${FISCO_ACCOUNT_PEM_PATH:}
+      contract-address: ${FISCO_CONTRACT_ADDRESS:}
+      use-sm-crypto: ${FISCO_USE_SM_CRYPTO:false}
+  pdf:
+    # 留空时自动探测本机中文字体（Windows 自动识别 simhei.ttf/msyh.ttc；
+    # Linux 容器 deploy/Dockerfile.backend 已预装 fonts-wqy-zenhei: /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc）
+    cjk-font-path: ${GDAP_PDF_CJK_FONT_PATH:}
+
+logging:
+  level:
+    com.lxr.gdap: DEBUG

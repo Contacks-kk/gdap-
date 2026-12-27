@@ -1,0 +1,98 @@
+server:
+  port: ${SERVER_PORT:8080}
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+spring:
+  application:
+    name: gdap
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 25MB
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+    serialization:
+      write-dates-as-timestamps: false
+  data:
+    redis:
+      # Disable unused Spring Data Redis repository scanning so startup never probes Redis when disabled
+      repositories:
+        enabled: false
+
+management:
+  health:
+    redis:
+      # Keep Redis health probe aligned with gdap.redis.enabled toggle
+      enabled: ${REDIS_ENABLED:false}
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-aliases-package: com.lxr.gdap.module.*.entity
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:true}
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:true}
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: method
+
+gdap:
+  storage:
+    mode: ${GDAP_STORAGE_MODE:local}
+    base-dir: ${GDAP_STORAGE_DIR:./data/storage}
+    soffice-path: ${GDAP_SOFFICE_PATH:}
+    convert-timeout-seconds: ${GDAP_CONVERT_TIMEOUT_SECONDS:30}
+    s3:
+      endpoint: ${GDAP_S3_ENDPOINT:}
+      region: ${GDAP_S3_REGION:garage}
+      access-key: ${GDAP_S3_ACCESS_KEY:}
+      secret-key: ${GDAP_S3_SECRET_KEY:}
+      private-bucket: ${GDAP_S3_PRIVATE_BUCKET:gdap-private}
+      public-bucket: ${GDAP_S3_PUBLIC_BUCKET:gdap-public}
+      public-base-url: ${GDAP_S3_PUBLIC_BASE_URL:}
+      force-path-style: ${GDAP_S3_FORCE_PATH_STYLE:true}
+  jwt:
+    issuer: gdap-auth
+    secret: ${JWT_SECRET:}
+    expiration-seconds: ${JWT_EXPIRATION_SECONDS:7200}
+  redis:
+    enabled: ${REDIS_ENABLED:false}
+    key-prefix: gdap
+    dashboard-ttl-seconds: 60
+    verify-lock-seconds: 5
+    stream-enabled: ${REDIS_STREAM_ENABLED:true}
+    notify-stream-key: ${REDIS_NOTIFY_STREAM_KEY:stream:notifications}
+    notify-consumer-group: ${REDIS_NOTIFY_CONSUMER_GROUP:gdap-notify-group}
+    notify-stream-max-len: ${REDIS_NOTIFY_STREAM_MAX_LEN:10000}
+  blockchain:
+    # Locked to FISCO BCOS 2.x (fisco-bcos-java-sdk:2.9.1)
+    mode: ${BLOCKCHAIN_MODE:local}
+    network-name: ${BLOCKCHAIN_NETWORK:FISCO-BCOS-2.x}
+    group-id: ${FISCO_GROUP_ID:1}
+    fisco:
+      peers: ${FISCO_PEERS:127.0.0.1:20200}
+      cert-path: ${FISCO_CERT_PATH:conf}
+      account-pem-path: ${FISCO_ACCOUNT_PEM_PATH:}
+      contract-address: ${FISCO_CONTRACT_ADDRESS:}
+      use-sm-crypto: ${FISCO_USE_SM_CRYPTO:false}
+  pdf:
+    # Auto-detect OS CJK font when blank (Linux container: /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc)
+    cjk-font-path: ${GDAP_PDF_CJK_FONT_PATH:}
