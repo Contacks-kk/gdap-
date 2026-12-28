@@ -310,7 +310,9 @@ public class BlockchainEvidenceService {
         lockAnchoredContractState(contract, targetVersion, record.getEvidenceId(), diskFileHash, now);
         evictDashboardCache(contract.getOrgId());
 
-        if (notificationService != null && contract.getInitiatorId() != null) {
+        // Personal contracts notify both parties directly with /personal/contracts/{id} links
+        boolean isPersonal = ContractWorkflowConstants.SCOPE_PERSONAL.equals(contract.getScopeType());
+        if (!isPersonal && notificationService != null && contract.getInitiatorId() != null) {
             String shortTx = formatShortHash(record.getTxHash());
             String contractLabel = StringUtils.hasText(contract.getTitle())
                     ? "《" + contract.getTitle() + "》（" + contract.getContractNo() + "）"

@@ -22,6 +22,20 @@ const list = ref<EvidenceItem[]>([])
 const drawerVisible = ref(false)
 const currentEvidence = ref<EvidenceItem | null>(null)
 
+const BIZ_TYPE_LABELS: Record<string, string> = {
+  CONTRACT_SIGN: "合同签署",
+  TEMPLATE_PUBLISH: "模板发布",
+  CONTRACT_AMEND: "合同变更"
+}
+
+/** 映射存证业务类型为中文名称 */
+function formatBizType(bizType?: string | null) {
+  if (!bizType) {
+    return "合同签署"
+  }
+  return BIZ_TYPE_LABELS[bizType] || bizType
+}
+
 const filteredList = computed(() => {
   const term = keyword.value.trim().toLowerCase()
   return list.value.filter((item) => {
@@ -83,25 +97,36 @@ onMounted(() => {
 
 <template>
   <div class="app-container">
-    <el-card shadow="never">
-      <div class="toolbar">
-        <div class="toolbar-left">
+    <div class="page-header">
+      <div>
+        <h2 class="page-title">
+          链上存证管理
+        </h2>
+        <p class="page-subtitle">
+          浏览与检索合同签署、模板发布及变更协议的区块链存证凭证与回执详情
+        </p>
+      </div>
+    </div>
+
+    <el-card shadow="never" class="table-flush-card">
+      <div class="toolbar-top">
+        <div class="toolbar-filters">
           <el-input
             v-model="keyword"
-            placeholder="筛选：存证号 / 前序存证 / 合同 ID / 哈希"
+            placeholder="筛选：存证编号 / 前序存证 / 合同编号 / 哈希"
             clearable
-            style="width: 280px"
+            class="toolbar-input"
           />
-          <el-select v-model="bizTypeFilter" placeholder="业务类型 (bizType)" clearable style="width: 175px" @change="handleBizFilterChange">
-            <el-option label="合同签署 (CONTRACT_SIGN)" value="CONTRACT_SIGN" />
-            <el-option label="模板发布 (TEMPLATE_PUBLISH)" value="TEMPLATE_PUBLISH" />
-            <el-option label="合同变更 (CONTRACT_AMEND)" value="CONTRACT_AMEND" />
+          <el-select v-model="bizTypeFilter" placeholder="业务类型" clearable class="toolbar-select" @change="handleBizFilterChange">
+            <el-option label="合同签署" value="CONTRACT_SIGN" />
+            <el-option label="模板发布" value="TEMPLATE_PUBLISH" />
+            <el-option label="合同变更" value="CONTRACT_AMEND" />
           </el-select>
-          <el-select v-model="chainModeFilter" placeholder="存证模式" clearable style="width: 155px">
-            <el-option label="FISCO 真实上链" value="FISCO" />
-            <el-option label="LOCAL 本地仿真" value="LOCAL" />
+          <el-select v-model="chainModeFilter" placeholder="存证模式" clearable class="toolbar-select">
+            <el-option label="联盟链上链" value="FISCO" />
+            <el-option label="本地仿真" value="LOCAL" />
           </el-select>
-          <el-select v-model="statusFilter" placeholder="存证状态" clearable style="width: 150px">
+          <el-select v-model="statusFilter" placeholder="存证状态" clearable class="toolbar-select">
             <el-option label="已上链确认" value="CONFIRMED" />
             <el-option label="上链处理中" value="PENDING" />
             <el-option label="存证失败" value="FAILED" />
@@ -117,56 +142,69 @@ onMounted(() => {
         type="warning"
         show-icon
         :closable="false"
-        class="mb-3"
+        class="mx-4 mt-3"
         :title="`暂未拉取到链上存证数据：${loadError}`"
       />
 
       <el-table v-loading="loading" :data="filteredList" stripe empty-text="暂无链上存证记录">
-        <el-table-column prop="evidenceId" label="存证编号" width="175" />
-        <el-table-column label="组织" width="125" show-overflow-tooltip>
+        <el-table-column prop="evidenceId" label="存证编号" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">
-            {{ row.orgName || (row.orgId ? `#${row.orgId}` : "-") }}
+            <span class="mono-text">{{ row.evidenceId }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="业务类型" width="145">
+        <el-table-column label="所属组织" width="110" show-overflow-tooltip>
+          <template #default="{ row }">
+            {{ row.orgName || (row.orgId ? `组织 #${row.orgId}` : "-") }}
+          </template>
+        </el-table-column>
+        <el-table-column label="业务类型" width="90">
           <template #default="{ row }">
             <el-tag size="small" effect="plain">
-              {{ row.bizType || "CONTRACT_SIGN" }}
+              {{ formatBizType(row.bizType) }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="关联合同" width="100">
+        <el-table-column label="关联合同" width="80">
           <template #default="{ row }">
-            <el-button link type="primary" @click="router.push(`/contracts/detail/${row.contractId}`)">
+            <el-button link type="primary" class="tabular-nums" @click="router.push(`/contracts/detail/${row.contractId}`)">
               #{{ row.contractId }}
             </el-button>
           </template>
         </el-table-column>
-        <el-table-column label="前序存证 ID" width="145">
+        <el-table-column label="前序存证" width="126">
           <template #default="{ row }">
-            <span class="mono-text">{{ formatShortHash(row.prevEvidenceId || undefined, 8, 5) }}</span>
+            <span v-if="row.prevEvidenceId" class="hash-chip">{{ formatShortHash(row.prevEvidenceId, 6, 4) }}</span>
+            <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column label="存证模式" width="145">
+        <el-table-column label="存证模式" width="118">
           <template #default="{ row }">
             <ChainModeBadge :mode="row.chainMode" />
           </template>
         </el-table-column>
-        <el-table-column prop="blockNumber" label="区块高度" width="100" />
-        <el-table-column label="交易哈希" min-width="155">
+        <el-table-column prop="blockNumber" label="区块高度" width="80">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.blockNumber ?? "-" }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="交易哈希" min-width="132">
           <template #default="{ row }">
             <el-button link type="primary" @click="copyToClipboard(row.txHash, '交易哈希')">
-              <span class="mono-text">{{ formatShortHash(row.txHash) }}</span>
+              <span class="hash-chip">{{ formatShortHash(row.txHash) }}</span>
             </el-button>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="110">
+        <el-table-column label="存证状态" width="104">
           <template #default="{ row }">
             <StatusTag kind="evidence" :value="row.chainStatus" />
           </template>
         </el-table-column>
-        <el-table-column prop="anchoredAt" label="存证时间" width="165" />
-        <el-table-column label="操作" width="95" fixed="right">
+        <el-table-column prop="anchoredAt" label="存证时间" width="150">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.anchoredAt || "-" }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="84" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row as EvidenceItem)">
               凭证详情
@@ -175,7 +213,7 @@ onMounted(() => {
         </el-table-column>
       </el-table>
 
-      <div class="pager">
+      <div class="table-pager">
         <el-pagination
           v-model:current-page="pageNum"
           v-model:page-size="pageSize"
@@ -191,62 +229,78 @@ onMounted(() => {
         <div class="mb-4 flex-row">
           <ChainModeBadge :mode="currentEvidence.chainMode" />
           <el-tag effect="plain" size="small">
-            {{ currentEvidence.bizType || "CONTRACT_SIGN" }}
+            {{ formatBizType(currentEvidence.bizType) }}
           </el-tag>
         </div>
         <el-descriptions :column="1" border>
           <el-descriptions-item label="所属组织">
-            {{ currentEvidence.orgName || "-" }} (orgId: {{ currentEvidence.orgId ?? "-" }})
+            {{ currentEvidence.orgName || "-" }}
           </el-descriptions-item>
-          <el-descriptions-item label="存证编号 (evidenceId)">
-            {{ currentEvidence.evidenceId }}
+          <el-descriptions-item label="存证编号">
+            <span class="mono-text">{{ currentEvidence.evidenceId }}</span>
           </el-descriptions-item>
-          <el-descriptions-item label="前序存证 ID (prevEvidenceId)">
-            <span class="mono-text">{{ currentEvidence.prevEvidenceId || "创世节点（无前序）" }}</span>
+          <el-descriptions-item label="前序存证">
+            <span v-if="currentEvidence.prevEvidenceId" class="hash-chip hash-chip--wrap">{{ currentEvidence.prevEvidenceId }}</span>
+            <span v-else>创世节点（无前序存证）</span>
           </el-descriptions-item>
-          <el-descriptions-item label="关联合同 ID / 版本 ID">
-            合同 #{{ currentEvidence.contractId }} · 版本 ID #{{ currentEvidence.versionId }}
+          <el-descriptions-item label="关联对象">
+            <span class="tabular-nums">合同 #{{ currentEvidence.contractId }} · 版本 #{{ currentEvidence.versionId }}</span>
           </el-descriptions-item>
-          <el-descriptions-item label="区块链网络 / 群组">
-            {{ currentEvidence.networkName || "-" }} (Group {{ currentEvidence.groupId ?? "-" }})
+          <el-descriptions-item label="区块链网络">
+            {{ currentEvidence.networkName || "-" }}（群组 {{ currentEvidence.groupId ?? "-" }}）
           </el-descriptions-item>
           <el-descriptions-item label="智能合约地址">
-            <span class="mono-text">{{ currentEvidence.contractAddress || "-" }}</span>
+            <span class="mono-text hash-wrap">{{ currentEvidence.contractAddress || "-" }}</span>
           </el-descriptions-item>
-          <el-descriptions-item label="存证状态 (chainStatus)">
+          <el-descriptions-item label="存证状态">
             <StatusTag kind="evidence" :value="currentEvidence.chainStatus" />
           </el-descriptions-item>
-          <el-descriptions-item label="区块高度 (blockNumber)">
-            {{ currentEvidence.blockNumber }}
+          <el-descriptions-item label="区块高度">
+            <span class="tabular-nums">{{ currentEvidence.blockNumber }}</span>
           </el-descriptions-item>
-          <el-descriptions-item label="纯上链 / 接口总耗时">
-            {{ currentEvidence.pureChainMs ?? "-" }} ms / {{ currentEvidence.totalApiMs ?? "-" }} ms
+          <el-descriptions-item label="链上 / 接口耗时">
+            <span class="tabular-nums">{{ currentEvidence.pureChainMs ?? "-" }} ms / {{ currentEvidence.totalApiMs ?? "-" }} ms</span>
           </el-descriptions-item>
-          <el-descriptions-item v-if="currentEvidence.templateHash" label="关联模板哈希 (templateHash)">
-            <div class="mono-text">
-              {{ currentEvidence.templateHash }}
+          <el-descriptions-item v-if="currentEvidence.templateHash" label="原件哈希">
+            <div class="hash-detail-row">
+              <span
+                class="hash-chip hash-chip--wrap"
+                @click="copyToClipboard(currentEvidence.templateHash, '原件哈希')"
+              >
+                {{ currentEvidence.templateHash }}
+              </span>
             </div>
           </el-descriptions-item>
-          <el-descriptions-item label="文件哈希 (fileHash)">
-            <div class="mono-text">
-              {{ currentEvidence.fileHash }}
+          <el-descriptions-item label="文件哈希">
+            <div class="hash-detail-row">
+              <span
+                class="hash-chip hash-chip--wrap"
+                @click="copyToClipboard(currentEvidence.fileHash, '文件哈希')"
+              >
+                {{ currentEvidence.fileHash }}
+              </span>
+              <el-button link type="primary" size="small" @click="copyToClipboard(currentEvidence.fileHash, '文件哈希')">
+                复制文件哈希
+              </el-button>
             </div>
-            <el-button link type="primary" size="small" @click="copyToClipboard(currentEvidence.fileHash, '文件哈希')">
-              复制文件哈希
-            </el-button>
           </el-descriptions-item>
-          <el-descriptions-item label="交易哈希 (txHash)">
-            <div class="mono-text">
-              {{ currentEvidence.txHash }}
+          <el-descriptions-item label="交易哈希">
+            <div class="hash-detail-row">
+              <span
+                class="hash-chip hash-chip--wrap"
+                @click="copyToClipboard(currentEvidence.txHash, '交易哈希')"
+              >
+                {{ currentEvidence.txHash }}
+              </span>
+              <el-button link type="primary" size="small" @click="copyToClipboard(currentEvidence.txHash, '交易哈希')">
+                复制交易哈希
+              </el-button>
             </div>
-            <el-button link type="primary" size="small" @click="copyToClipboard(currentEvidence.txHash, '交易哈希')">
-              复制交易哈希
-            </el-button>
           </el-descriptions-item>
           <el-descriptions-item label="存证时间">
-            {{ currentEvidence.anchoredAt }}
+            <span class="tabular-nums">{{ currentEvidence.anchoredAt }}</span>
           </el-descriptions-item>
-          <el-descriptions-item v-if="currentEvidence.rawReceipt" label="原始回执 (rawReceipt)">
+          <el-descriptions-item v-if="currentEvidence.rawReceipt" label="链上回执详情">
             <pre class="receipt-pre">{{ currentEvidence.rawReceipt }}</pre>
           </el-descriptions-item>
         </el-descriptions>
@@ -256,31 +310,26 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.toolbar-left {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
 .flex-row {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
+.hash-detail-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.hash-chip--wrap {
+  white-space: normal;
+  word-break: break-all;
+  cursor: pointer;
+}
+
+.hash-wrap {
   word-break: break-all;
 }
 
@@ -290,11 +339,6 @@ onMounted(() => {
   word-break: break-all;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 11px;
-}
-
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 16px;
+  color: var(--z-ink-secondary);
 }
 </style>

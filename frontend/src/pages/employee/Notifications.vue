@@ -107,6 +107,11 @@ async function handleMarkPageRead() {
   }
 }
 
+/** 判断通知是否属于个人签约空间 */
+function isPersonalNotification(item: NotificationItem): boolean {
+  return !item.orgId && Boolean(item.targetPath?.startsWith("/personal/"))
+}
+
 /** 判断通知是否属于当前活跃组织 */
 function isCurrentOrg(item: NotificationItem): boolean {
   if (!item.orgId) {
@@ -147,6 +152,35 @@ async function openRelatedContract(item: NotificationItem) {
       unreadCount.value = Math.max(0, unreadCount.value - 1)
       setNotificationUnreadCount(unreadCount.value)
     }
+  }
+
+  // 个人空间通知：当前处于组织上下文时弹出切换确认且完成后停留在个人空间
+  if (isPersonalNotification(item)) {
+    if (userStore.hasActiveOrg) {
+      try {
+        await ElMessageBox.confirm(
+          "该请求属于「个人空间」，即将切换至个人空间处理，完成后不会自动跳回原组织。",
+          "切换至个人空间提示",
+          {
+            confirmButtonText: "切换并前往",
+            cancelButtonText: "取消",
+            type: "info"
+          }
+        )
+      } catch {
+        return
+      }
+
+      await markReadIfNeeded()
+      await userStore.enterPersonalWorkspace({
+        targetPath
+      })
+      return
+    }
+
+    await markReadIfNeeded()
+    router.push(targetPath)
+    return
   }
 
   // 跨组织签约或处理前必须明确提示并切换会话组织上下文
@@ -287,15 +321,31 @@ onMounted(() => {
 
 <template>
   <div class="app-container">
+    <div class="page-header">
+      <div>
+        <h2 class="page-title">
+          站内通知中心
+        </h2>
+        <p class="page-subtitle">
+          集中查看跨组织签署提醒、企业盖章待办、组织申请与人员变动消息
+          <el-tag v-if="unreadCount > 0" type="danger" size="small" class="ml-2">
+            未读 {{ unreadCount }}
+          </el-tag>
+        </p>
+      </div>
+      <div class="header-actions">
+        <el-button :icon="Refresh" :loading="loading" @click="loadNotifications">
+          刷新
+        </el-button>
+        <el-button type="primary" plain :icon="Check" @click="handleMarkPageRead">
+          全部标为已读
+        </el-button>
+      </div>
+    </div>
+
     <el-card shadow="never">
       <div class="toolbar">
         <div class="toolbar-left">
-          <h3 class="section-title">
-            站内通知中心
-          </h3>
-          <el-tag v-if="unreadCount > 0" type="danger" size="small">
-            未读 {{ unreadCount }}
-          </el-tag>
           <el-radio-group v-model="categoryFilter" @change="handleFilterChange">
             <el-radio-button value="">
               全部
@@ -314,7 +364,7 @@ onMounted(() => {
             v-model="orgFilter"
             placeholder="全部组织"
             clearable
-            style="width: 190px"
+            class="toolbar-select"
             @change="handleFilterChange"
           >
             <el-option
@@ -329,14 +379,6 @@ onMounted(() => {
             active-text="仅看未读"
             @change="handleFilterChange"
           />
-        </div>
-        <div class="toolbar-right">
-          <el-button :icon="Refresh" :loading="loading" @click="loadNotifications">
-            刷新
-          </el-button>
-          <el-button type="primary" plain :icon="Check" @click="handleMarkPageRead">
-            全部标为已读
-          </el-button>
         </div>
       </div>
 
@@ -364,7 +406,15 @@ onMounted(() => {
                 {{ resolveBizMeta(item.bizType).label }}
               </el-tag>
               <el-tag
-                v-if="item.orgId"
+                v-if="isPersonalNotification(item)"
+                size="small"
+                effect="plain"
+                :type="userStore.hasActiveOrg ? 'warning' : 'info'"
+              >
+                个人空间
+              </el-tag>
+              <el-tag
+                v-else-if="item.orgId"
                 size="small"
                 effect="plain"
                 :type="isCurrentOrg(item) ? 'info' : 'warning'"
@@ -431,6 +481,13 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
+.header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -440,18 +497,11 @@ onMounted(() => {
   margin-bottom: 16px;
 }
 
-.toolbar-left,
-.toolbar-right {
+.toolbar-left {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-}
-
-.section-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
 }
 
 .notice-list {

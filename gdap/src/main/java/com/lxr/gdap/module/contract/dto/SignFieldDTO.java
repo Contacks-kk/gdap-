@@ -45,7 +45,9 @@ public class SignFieldDTO {
     public void validate(int totalPages) {
         String normalizedType = fieldType == null ? "" : fieldType.trim().toUpperCase();
         boolean validType = ContractWorkflowConstants.SIGN_FIELD_EMPLOYEE_SIGN.equals(normalizedType)
-                || ContractWorkflowConstants.SIGN_FIELD_COMPANY_SEAL.equals(normalizedType);
+                || ContractWorkflowConstants.SIGN_FIELD_COMPANY_SEAL.equals(normalizedType)
+                || ContractWorkflowConstants.SIGN_FIELD_PARTY_A.equals(normalizedType)
+                || ContractWorkflowConstants.SIGN_FIELD_PARTY_B.equals(normalizedType);
         if (!validType) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "Unsupported sign field type: " + fieldType);
         }

@@ -24,6 +24,7 @@ public class OriginalParticipantDTO {
     private Long employeeUserId;
     private String employeeName;
     private String employeeUsername;
+    private String employeeAvatarUrl;
     private String employeeNo;
     private String deptName;
     private String status;

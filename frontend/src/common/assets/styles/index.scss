@@ -2,12 +2,9 @@
 @import "./variables.css";
 // Transition
 @import "./transition.scss";
-// Element Plus 基础样式
-@import "./element-plus.css";
+// Element Plus 响应式扩展
 @import "./element-plus.scss";
-// 注册多主题
-@import "./theme/register.scss";
-// Shadcn / Vben v5 Zinc 极简令牌与 Element Plus 深度覆写（置于最后确保最高优先级）
+// 主设计令牌与双模式覆写（移除旧 dark-blue 与高权重 legacy 覆盖）
 @import "./shadcn-zinc.scss";
 // Mixins
 @import "./mixins.scss";
@@ -29,11 +26,13 @@
 
 html {
   height: 100%;
+
   &.grey-mode {
     filter: grayscale(1);
   }
+
   &.color-weakness {
-    filter: invert(0.8);
+    filter: contrast(1.08) saturate(1.15);
   }
 }
 
@@ -44,8 +43,8 @@ body {
   -moz-osx-font-smoothing: grayscale;
   -webkit-font-smoothing: antialiased;
   font-family:
-    Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
-    Arial, sans-serif;
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Helvetica Neue", Arial, sans-serif;
   @extend %scrollbar;
 }
 
@@ -60,13 +59,27 @@ body {
 }
 
 a,
-a:focus,
 a:hover {
   color: inherit;
-  outline: none;
   text-decoration: none;
 }
 
-div:focus {
+:focus:not(:focus-visible) {
   outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--z-brand);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

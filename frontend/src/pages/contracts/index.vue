@@ -2,50 +2,48 @@
 import type {
   ContractAmendmentItem,
   ContractItem,
-  ContractOriginalSummaryItem,
-  ContractTemplateItem,
+  ContractSignerPairItem,
   SealItem,
-  SignTaskItem,
-  TemplateDetailPayload,
-  TemplateVersionItem
+  SignTaskItem
 } from "@@/types/domain"
 import { createAmendmentApi, getAmendmentsApi, sealAmendmentApi } from "@@/apis/amendments"
 import {
   getContractDetailApi,
   getContractListApi,
-  getContractOriginalsApi
+  getContractSignerPairsApi
 } from "@@/apis/contracts"
 import { getMySignTasksApi, sealSignTaskApi } from "@@/apis/employee"
 import { getSealsApi } from "@@/apis/seals"
 import ChainModeBadge from "@@/components/ChainModeBadge/index.vue"
 import StatusTag from "@@/components/StatusTag/index.vue"
+import { resolvePublicAssetUrl } from "@@/utils/asset-url"
 import { copyToClipboard, formatShortHash } from "@@/utils/crypto"
 import {
+  Edit,
   EditPen,
+  FolderOpened,
   Plus,
   Promotion,
   Refresh,
   Search,
   Stamp,
-  User,
   View
 } from "@element-plus/icons-vue"
 import { useUserStore } from "@/pinia/stores/user"
-import OriginalUploadDialog from "./components/OriginalUploadDialog.vue"
-import OriginalVersionDrawer from "./components/OriginalVersionDrawer.vue"
-import SignFieldEditorDialog from "./components/SignFieldEditorDialog.vue"
 
-const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
-const selectedOrgKey = ref("")
 const keyword = ref("")
-const activeTab = ref<"originals" | "todo" | "sealAmend">("originals")
+const statusFilter = ref("")
+const activeTab = ref<"pairs" | "todo" | "sealAmend">("pairs")
 
 const loading = ref(false)
 const loadError = ref("")
-const originals = ref<ContractOriginalSummaryItem[]>([])
+const signerPairs = ref<ContractSignerPairItem[]>([])
+const pageNum = ref(1)
+const pageSize = ref(10)
+const total = ref(0)
 
 const todoLoading = ref(false)
 const myTasks = ref<SignTaskItem[]>([])
@@ -57,17 +55,6 @@ const allContractsForAmend = ref<ContractItem[]>([])
 const amendments = ref<ContractAmendmentItem[]>([])
 const amendmentStatusFilter = ref("")
 const seals = ref<SealItem[]>([])
-
-// 原件上传、版本抽屉、画框编辑器状态
-const uploadDialogVisible = ref(false)
-const versionDrawerVisible = ref(false)
-const versionDrawerTemplateId = ref<number | null>(null)
-const versionDrawerRef = ref<InstanceType<typeof OriginalVersionDrawer> | null>(null)
-
-const editorVisible = ref(false)
-const editorTemplate = ref<ContractTemplateItem | null>(null)
-const editorVersion = ref<TemplateVersionItem | null>(null)
-const editorReadonly = ref(false)
 
 // 企业盖章弹窗状态（支持合同与变更协议共用或区分）
 const sealDialogVisible = ref(false)
@@ -82,6 +69,7 @@ const sealing = ref(false)
 // 发起变更弹窗状态
 const createAmendVisible = ref(false)
 const creatingAmend = ref(false)
+const createAmendPresetLabel = ref("")
 const createAmendForm = reactive({
   contractId: undefined as number | undefined,
   title: "",
@@ -94,158 +82,173 @@ const createAmendForm = reactive({
 const amendDetailVisible = ref(false)
 const currentAmendment = ref<ContractAmendmentItem | null>(null)
 
-const historicalOrgId = computed<number | null>(() => {
-  if (!selectedOrgKey.value.startsWith("hist:")) {
-    return null
-  }
-  const parsed = Number(selectedOrgKey.value.slice(5))
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
-})
-
-const isHistoricalMode = computed(() => historicalOrgId.value !== null)
-
-const selectedHistoricalOrgName = computed(() => {
-  if (!historicalOrgId.value) {
-    return ""
-  }
-  const matched = userStore.historicalOrgs.find(item => item.orgId === historicalOrgId.value)
-  return matched?.orgName || `历史组织 #${historicalOrgId.value}`
-})
-
-const hasManagerPermission = computed(() => {
-  if (isHistoricalMode.value || !userStore.hasActiveOrg) {
-    return false
-  }
-  return userStore.permissions.includes("contract:view_all")
-})
-
 const isManagerView = computed(() => {
-  if (isHistoricalMode.value || !userStore.hasActiveOrg) {
-    return false
-  }
-  if (hasManagerPermission.value) {
-    return true
-  }
-  return originals.value.some(item => item.managerView === true)
+  return userStore.hasActiveOrg && userStore.permissions.includes("contract:view_all")
 })
 
 const canLaunchContract = computed(() => {
-  return !isHistoricalMode.value
-    && userStore.hasActiveOrg
-    && userStore.permissions.includes("contract:launch")
+  return userStore.hasActiveOrg && userStore.permissions.includes("contract:launch")
 })
 
-const canManageOriginal = computed(() => {
-  return !isHistoricalMode.value
-    && userStore.hasActiveOrg
-    && (userStore.permissions.includes("template:draft") || userStore.permissions.includes("template:publish"))
+const canViewOriginals = computed(() => {
+  if (!userStore.hasActiveOrg) {
+    return false
+  }
+  const allowed = ["template:view", "template:draft", "template:publish", "contract:view_all"]
+  return allowed.some(code => userStore.permissions.includes(code))
 })
 
 const canSeal = computed(() => {
-  return !isHistoricalMode.value
-    && userStore.hasActiveOrg
-    && userStore.permissions.includes("seal:company_stamp")
+  return userStore.hasActiveOrg && userStore.permissions.includes("seal:company_stamp")
 })
 
 const canAmend = computed(() => {
-  return !isHistoricalMode.value
-    && userStore.hasActiveOrg
-    && userStore.permissions.includes("contract:amend")
+  return userStore.hasActiveOrg && userStore.permissions.includes("contract:amend")
 })
 
-/** 初始化组织筛选下拉的默认选中项 */
-function syncSelectedOrgKey() {
-  const queryOrgId = typeof route.query.orgId === "string" && /^\d+$/.test(route.query.orgId)
-    ? Number(route.query.orgId)
-    : null
-
-  if (queryOrgId) {
-    const inHist = userStore.historicalOrgs.some(item => item.orgId === queryOrgId)
-    if (inHist) {
-      selectedOrgKey.value = `hist:${queryOrgId}`
-      return
-    }
-  }
-
-  if (userStore.currentOrgId) {
-    selectedOrgKey.value = `active:${userStore.currentOrgId}`
-    return
-  }
-
-  if (userStore.activeOrgs.length > 0) {
-    selectedOrgKey.value = `active:${userStore.activeOrgs[0].orgId}`
-    return
-  }
-
-  if (userStore.historicalOrgs.length > 0) {
-    selectedOrgKey.value = `hist:${userStore.historicalOrgs[0].orgId}`
-    return
-  }
-
-  selectedOrgKey.value = ""
+const CONTRACT_STATUS_LABELS: Record<string, string> = {
+  DRAFT: "草稿",
+  PENDING_SEAL: "待企业盖章",
+  PENDING_EMPLOYEE_SIGN: "待员工签署",
+  SIGNED: "已签署",
+  ON_CHAIN: "已上链存证",
+  REJECTED: "已拒签",
+  EXPIRED: "已过期",
+  REVOKED: "已撤销"
 }
 
-/** 切换顶部【组织】筛选下拉 */
-async function handleOrgFilterChange(nextKey: string) {
-  if (!nextKey) {
-    return
+const EMPLOYEE_DECISION_LABELS: Record<string, string> = {
+  ACCEPTED: "已同意",
+  APPROVED: "已同意",
+  REJECTED: "已拒绝",
+  PENDING: "待处理",
+  PENDING_EMPLOYEE: "待处理",
+  PENDING_SEAL: "待盖章"
+}
+
+/** 将合同状态枚举转换为中文业务标签 */
+function formatContractStatusLabel(status?: string | null): string {
+  if (!status) {
+    return "未知状态"
   }
+  return CONTRACT_STATUS_LABELS[status.toUpperCase()] || "处理中"
+}
 
-  if (nextKey.startsWith("active:")) {
-    const targetOrgId = Number(nextKey.slice(7))
-    if (!Number.isInteger(targetOrgId) || targetOrgId <= 0) {
-      return
-    }
-
-    // 切换活跃组织时同步全局会话、权限码与顶部组织切换器
-    if (targetOrgId !== userStore.currentOrgId) {
-      try {
-        await userStore.switchOrg(targetOrgId, {
-          targetPath: "/contracts"
-        })
-        ElMessage.success(`已切换至「${userStore.currentOrgName}」`)
-      } catch {
-        syncSelectedOrgKey()
-        return
-      }
-    }
-    activeTab.value = "originals"
-    await loadAllActiveTabData()
-    return
+/** 将员工变更决策枚举转换为中文业务标签 */
+function formatEmployeeDecisionLabel(decision?: string | null): string {
+  if (!decision) {
+    return "待处理"
   }
+  return EMPLOYEE_DECISION_LABELS[decision.toUpperCase()] || "待处理"
+}
 
-  if (nextKey.startsWith("hist:")) {
-    activeTab.value = "originals"
-    await loadOriginals()
+const amendContractOptions = computed(() => {
+  const options = allContractsForAmend.value.map(item => ({
+    id: item.id,
+    label: `${item.contractNo} · ${item.title}（${formatContractStatusLabel(item.status)}）`
+  }))
+  const presetId = createAmendForm.contractId
+  if (presetId && !options.some(opt => opt.id === presetId)) {
+    options.unshift({
+      id: presetId,
+      label: createAmendPresetLabel.value || `合同 #${presetId}`
+    })
+  }
+  return options
+})
+
+/** 获取签约人头像占位首字符 */
+function getAvatarInitial(name?: string | null, username?: string | null): string {
+  return (name || username || "签").trim().slice(0, 1).toUpperCase()
+}
+
+/** 格式化签约人部门与工号副行文本 */
+function formatSignerSubline(row: ContractSignerPairItem): string {
+  return [row.deptName, row.employeeNo].filter(Boolean).join(" · ")
+}
+
+/** 格式化迭代次数下的变更与多份记录副行文本 */
+function formatIterationSubline(row: ContractSignerPairItem): string {
+  const parts: string[] = []
+  if ((row.amendmentCount || 0) > 0) {
+    parts.push(`含 ${row.amendmentCount} 次变更`)
+  }
+  if ((row.contractCount || 1) > 1) {
+    parts.push(`共 ${row.contractCount} 份记录`)
+  }
+  return parts.join(" · ")
+}
+
+/** 解析待处理任务角标文案与色阶 */
+function resolvePendingTaskMeta(taskType?: string | null): {
+  label: string
+  type: "warning" | "primary" | "danger" | "info"
+} {
+  if (taskType === "SEAL_STAMP") {
+    return {
+      label: "待盖章",
+      type: "warning"
+    }
+  }
+  if (taskType === "AMENDMENT_CONFIRM") {
+    return {
+      label: "待变更",
+      type: "danger"
+    }
+  }
+  if (taskType === "EMPLOYEE_SIGN") {
+    return {
+      label: "待签",
+      type: "primary"
+    }
+  }
+  return {
+    label: "待处理",
+    type: "info"
   }
 }
 
-/** 加载合同管理一级列表（按合同原件聚合） */
-async function loadOriginals() {
-  if (!selectedOrgKey.value && !userStore.currentOrgId) {
-    originals.value = []
+/** 加载当前活跃组织的签约记录扁平分页列表 */
+async function loadSignerPairs() {
+  if (!userStore.hasActiveOrg || !userStore.currentOrgId) {
+    signerPairs.value = []
+    total.value = 0
     return
   }
 
   loading.value = true
   loadError.value = ""
   try {
-    const res = await getContractOriginalsApi({
+    const res = await getContractSignerPairsApi({
       keyword: keyword.value.trim() || undefined,
-      orgId: historicalOrgId.value || undefined
+      status: statusFilter.value || undefined,
+      pageNum: pageNum.value,
+      pageSize: pageSize.value
     })
-    originals.value = Array.isArray(res.data) ? res.data : []
+    const payload = res.data
+    signerPairs.value = Array.isArray(payload?.records) ? payload.records : []
+    total.value = Number(payload?.total ?? signerPairs.value.length)
   } catch (error) {
-    originals.value = []
-    loadError.value = error instanceof Error ? error.message : "加载合同原件列表失败"
+    signerPairs.value = []
+    total.value = 0
+    loadError.value = error instanceof Error ? error.message : "加载签约记录失败"
   } finally {
     loading.value = false
   }
 }
 
+/** 按筛选条件重置页码并查询签约记录 */
+function handleSearch() {
+  pageNum.value = 1
+  if (activeTab.value !== "pairs") {
+    activeTab.value = "pairs"
+  }
+  loadSignerPairs()
+}
+
 /** 加载当前用户的待处理任务（签署 / 变更确认 / 盖章） */
 async function loadMyPendingTasks() {
-  if (isHistoricalMode.value || !userStore.hasActiveOrg) {
+  if (!userStore.hasActiveOrg) {
     myTasks.value = []
     return
   }
@@ -277,7 +280,7 @@ async function loadMyPendingTasks() {
 
 /** 加载管理端待企业盖章合同与变更协议列表 */
 async function loadSealAndAmendments() {
-  if (!isManagerView.value || isHistoricalMode.value) {
+  if (!isManagerView.value || !userStore.hasActiveOrg) {
     pendingSealContracts.value = []
     amendments.value = []
     return
@@ -312,8 +315,8 @@ async function loadSealAndAmendments() {
 
 /** 刷新当前选项卡及关联计数数据 */
 async function loadAllActiveTabData() {
-  await loadOriginals()
-  if (isHistoricalMode.value || !userStore.hasActiveOrg) {
+  await loadSignerPairs()
+  if (!userStore.hasActiveOrg) {
     return
   }
   await loadMyPendingTasks()
@@ -324,8 +327,8 @@ async function loadAllActiveTabData() {
 
 /** 切换 Tab 时按需刷新数据 */
 function handleTabChange() {
-  if (activeTab.value === "originals") {
-    loadOriginals()
+  if (activeTab.value === "pairs") {
+    loadSignerPairs()
   } else if (activeTab.value === "todo") {
     loadMyPendingTasks()
   } else if (activeTab.value === "sealAmend") {
@@ -333,66 +336,22 @@ function handleTabChange() {
   }
 }
 
-/** 上传新合同原件完成后刷新列表并直接进入签名框编辑器 */
-function handleOriginalCreated(payload: TemplateDetailPayload) {
-  loadOriginals()
-  if (payload.template && payload.latestVersion && payload.latestVersion.sourceType === "FILE") {
-    editorTemplate.value = payload.template
-    editorVersion.value = payload.latestVersion
-    editorReadonly.value = false
-    editorVisible.value = true
-  } else if (payload.template) {
-    openVersionDrawer(payload.template.id)
+/** 将印章类型枚举映射为中文标签 */
+function formatSealTypeLabel(sealType?: string | null): string {
+  const map: Record<string, string> = {
+    OFFICIAL: "企业公章",
+    CONTRACT: "合同专用章",
+    LEGAL_REP: "法人名章",
+    PERSONAL_SIGN: "手写签名章"
   }
-}
-
-/** 打开原件版本与画框抽屉 */
-function openVersionDrawer(templateId: number) {
-  versionDrawerTemplateId.value = templateId
-  versionDrawerVisible.value = true
-}
-
-/** 从版本抽屉打开画框编辑器 */
-function handleOpenEditor(payload: {
-  template: ContractTemplateItem
-  version: TemplateVersionItem
-  readonly: boolean
-}) {
-  editorTemplate.value = payload.template
-  editorVersion.value = payload.version
-  editorReadonly.value = payload.readonly
-  editorVisible.value = true
-}
-
-/** 保存或发布签名框后刷新抽屉与列表 */
-function handleEditorChanged() {
-  versionDrawerRef.value?.refresh()
-  loadOriginals()
-}
-
-/** 点击合同原件行的跳转行为：管理端进人员列表，员工/历史只读进个人详情 */
-function handleOriginalRowClick(row: ContractOriginalSummaryItem) {
-  if (isManagerView.value && !isHistoricalMode.value) {
-    router.push(`/contracts/originals/${row.templateId}/participants`)
-    return
+  if (!sealType) {
+    return "印章"
   }
-
-  if (row.myContractId) {
-    goContractDetail(row.myContractId)
-  }
+  return map[sealType.toUpperCase()] || "印章"
 }
 
-/** 跳转到合同三级详情与存证历史页 */
+/** 跳转到合同详情与存证历史页 */
 function goContractDetail(contractId: number) {
-  if (historicalOrgId.value) {
-    router.push({
-      path: `/contracts/detail/${contractId}`,
-      query: {
-        orgId: String(historicalOrgId.value)
-      }
-    })
-    return
-  }
   router.push(`/contracts/detail/${contractId}`)
 }
 
@@ -494,8 +453,9 @@ async function handleConfirmSeal() {
 }
 
 /** 打开发起合同变更弹窗 */
-function openCreateAmendDialog() {
-  createAmendForm.contractId = undefined
+function openCreateAmendDialog(row?: ContractSignerPairItem) {
+  createAmendForm.contractId = row?.contractId
+  createAmendPresetLabel.value = row ? `${row.contractNo} · ${row.title}（${formatContractStatusLabel(row.status)}）` : ""
   createAmendForm.title = ""
   createAmendForm.reason = ""
   createAmendForm.changeSummary = ""
@@ -520,7 +480,7 @@ async function handleCreateAmendment() {
     ElMessage.success("变更协议草稿已发起")
     createAmendVisible.value = false
     await loadSealAndAmendments()
-    loadOriginals()
+    loadSignerPairs()
   } catch {
     // 拦截器已统一提示
   } finally {
@@ -557,8 +517,9 @@ function resolveTaskTypeMeta(taskType?: string): { label: string; type: "warning
 watch(
   () => userStore.currentOrgId,
   (nextOrgId) => {
-    if (nextOrgId && !isHistoricalMode.value) {
-      selectedOrgKey.value = `active:${nextOrgId}`
+    if (nextOrgId) {
+      activeTab.value = "pairs"
+      pageNum.value = 1
       loadAllActiveTabData()
     }
   }
@@ -568,7 +529,6 @@ onMounted(async () => {
   if (!userStore.isOrgsLoaded) {
     await userStore.fetchMyOrgs().catch(() => undefined)
   }
-  syncSelectedOrgKey()
   await loadAllActiveTabData()
 })
 </script>
@@ -581,7 +541,7 @@ onMounted(async () => {
           合同管理
         </h2>
         <p class="page-subtitle">
-          统一管理合同原件、签署人员进度、个人待办、企业盖章与历史归档
+          扁平查看签约记录与个人待办，直达合同详情、企业盖章与变更协议
         </p>
       </div>
       <div class="header-actions">
@@ -594,79 +554,22 @@ onMounted(async () => {
           发起签约
         </el-button>
         <el-button
-          v-if="canManageOriginal"
-          :icon="Plus"
-          @click="uploadDialogVisible = true"
+          v-if="canViewOriginals"
+          :icon="FolderOpened"
+          @click="router.push('/contracts/originals')"
         >
-          新增合同原件
+          原件管理
         </el-button>
       </div>
     </div>
 
-    <el-card shadow="never" class="mb-4">
-      <div class="filter-bar">
-        <div class="filter-left">
-          <el-select
-            v-model="selectedOrgKey"
-            placeholder="选择组织"
-            style="width: 240px"
-            @change="handleOrgFilterChange"
-          >
-            <el-option-group v-if="userStore.activeOrgs.length > 0" label="活跃组织">
-              <el-option
-                v-for="org in userStore.activeOrgs"
-                :key="`active:${org.orgId}`"
-                :label="org.orgName"
-                :value="`active:${org.orgId}`"
-              />
-            </el-option-group>
-            <el-option-group v-if="userStore.historicalOrgs.length > 0" label="历史离职组织（只读）">
-              <el-option
-                v-for="org in userStore.historicalOrgs"
-                :key="`hist:${org.orgId}`"
-                :label="`${org.orgName}（已离职）`"
-                :value="`hist:${org.orgId}`"
-              />
-            </el-option-group>
-          </el-select>
-
-          <el-input
-            v-model="keyword"
-            placeholder="搜索原件名称 / 编码 / 性质"
-            clearable
-            style="width: 260px"
-            @keyup.enter="loadOriginals"
-            @clear="loadOriginals"
-          />
-          <el-button :icon="Search" @click="loadOriginals">
-            查询
-          </el-button>
-          <el-button :icon="Refresh" :loading="loading || todoLoading || sealAmendLoading" @click="loadAllActiveTabData">
-            刷新
-          </el-button>
-        </div>
-        <div v-if="isHistoricalMode" class="readonly-pill">
-          只读历史归档模式
-        </div>
-      </div>
-    </el-card>
-
     <el-alert
-      v-if="isHistoricalMode"
+      v-if="!userStore.hasActiveOrg"
       type="info"
       show-icon
       :closable="false"
       class="mb-4"
-      :title="`正在查阅历史离职组织「${selectedHistoricalOrgName}」的个人合同归档（只读，仅展示本人曾参与签署的记录）。`"
-    />
-
-    <el-alert
-      v-if="!selectedOrgKey && !userStore.hasActiveOrg"
-      type="info"
-      show-icon
-      :closable="false"
-      class="mb-4"
-      title="当前账号暂无活跃组织或历史离职组织记录，可通过顶部切换器创建新组织或使用邀请码加入。"
+      title="当前账号暂无活跃工作组织，可通过顶部切换器创建新组织或使用邀请码加入。"
     />
 
     <el-alert
@@ -678,179 +581,158 @@ onMounted(async () => {
       :title="`加载合同数据异常：${loadError}`"
     />
 
-    <el-card v-if="selectedOrgKey || userStore.hasActiveOrg" shadow="never">
-      <el-tabs v-model="activeTab" @tab-change="handleTabChange">
-        <el-tab-pane :label="isManagerView ? '合同原件' : '我的合同原件'" name="originals">
-          <!-- 管理者视图：按合同原件聚合 -->
-          <el-table
-            v-if="isManagerView"
-            v-loading="loading"
-            :data="originals"
-            stripe
-            empty-text="暂无合同原件，点击右上角「新增合同原件」开始"
-            @row-click="handleOriginalRowClick"
+    <el-card v-if="userStore.hasActiveOrg" shadow="never" class="table-flush-card">
+      <div class="toolbar-top">
+        <div class="toolbar-filters">
+          <el-input
+            v-model="keyword"
+            placeholder="搜索姓名 / @账号 / 模板名称 / 合同编号"
+            clearable
+            class="toolbar-input"
+            :prefix-icon="Search"
+            @keyup.enter="handleSearch"
+            @clear="handleSearch"
+          />
+          <el-select
+            v-model="statusFilter"
+            placeholder="合同状态"
+            clearable
+            class="toolbar-select"
+            @change="handleSearch"
           >
-            <el-table-column label="合同原件名称" min-width="210">
+            <el-option label="草稿" value="DRAFT" />
+            <el-option label="待企业盖章" value="PENDING_SEAL" />
+            <el-option label="待员工签署" value="PENDING_EMPLOYEE_SIGN" />
+            <el-option label="已签署" value="SIGNED" />
+            <el-option label="已上链存证" value="ON_CHAIN" />
+            <el-option label="已拒签" value="REJECTED" />
+            <el-option label="已过期" value="EXPIRED" />
+            <el-option label="已撤销" value="REVOKED" />
+          </el-select>
+          <el-button :icon="Search" @click="handleSearch">
+            查询
+          </el-button>
+        </div>
+        <el-button :icon="Refresh" :loading="loading || todoLoading || sealAmendLoading" @click="loadAllActiveTabData">
+          刷新
+        </el-button>
+      </div>
+
+      <el-tabs v-model="activeTab" class="flush-tabs" @tab-change="handleTabChange">
+        <el-tab-pane label="签约记录" name="pairs">
+          <el-table
+            v-loading="loading"
+            :data="signerPairs"
+            class="contracts-table"
+            empty-text="暂无签约记录"
+            @row-click="(row: ContractSignerPairItem) => goContractDetail(row.contractId)"
+          >
+            <el-table-column label="签约人" min-width="200">
               <template #default="{ row }">
-                <div class="link-cell" @click.stop="router.push(`/contracts/originals/${row.templateId}/participants`)">
-                  <span class="orig-name">{{ row.templateName }}</span>
-                  <span class="orig-code mono-text">{{ row.templateCode }}</span>
+                <div class="signer-cell">
+                  <el-avatar
+                    :size="32"
+                    :src="resolvePublicAssetUrl(row.employeeAvatarUrl) || undefined"
+                    class="signer-avatar"
+                  >
+                    {{ getAvatarInitial(row.employeeName, row.employeeUsername) }}
+                  </el-avatar>
+                  <div class="signer-info">
+                    <div class="signer-line">
+                      <span class="signer-name">{{ row.employeeName || row.employeeUsername || "-" }}</span>
+                      <span v-if="row.employeeUsername" class="signer-username">@{{ row.employeeUsername }}</span>
+                    </div>
+                    <span v-if="formatSignerSubline(row as ContractSignerPairItem)" class="muted-text">
+                      {{ formatSignerSubline(row as ContractSignerPairItem) }}
+                    </span>
+                  </div>
                 </div>
               </template>
             </el-table-column>
-            <el-table-column prop="category" label="性质 / 类别" width="120">
+
+            <el-table-column label="合同模板 / 编号" min-width="220">
               <template #default="{ row }">
-                {{ row.category || "-" }}
+                <div class="link-cell" :title="row.contractNo">
+                  <span class="orig-name">{{ row.templateName || row.title || "-" }}</span>
+                  <span class="orig-code mono-text">{{ row.templateCode || row.contractNo || "-" }}</span>
+                </div>
               </template>
             </el-table-column>
-            <el-table-column label="版本" width="125">
+
+            <el-table-column label="状态与存证" width="165">
               <template #default="{ row }">
-                <span>v{{ row.latestVersionNo ?? 1 }}</span>
-                <el-tag v-if="row.latestPublishedVersionNo" type="success" size="small" class="ml-1">
-                  已发 v{{ row.latestPublishedVersionNo }}
-                </el-tag>
-                <el-tag v-else type="info" size="small" class="ml-1">
-                  未发布
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="签名框" width="80">
-              <template #default="{ row }">
-                {{ row.signFieldCount ?? 0 }} 个
-              </template>
-            </el-table-column>
-            <el-table-column label="已签 / 总份数" width="115">
-              <template #default="{ row }">
-                <span class="tabular-nums">{{ row.signedMemberCount ?? 0 }} / {{ row.totalContracts ?? 0 }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="待办汇总" min-width="190">
-              <template #default="{ row }">
-                <div class="badge-group">
-                  <el-tag v-if="row.pendingSealCount" size="small" type="warning">
-                    待盖章 {{ row.pendingSealCount }}
+                <div class="status-cell">
+                  <StatusTag kind="contract" :value="row.status" />
+                  <el-tag
+                    v-if="row.pendingTaskType"
+                    size="small"
+                    effect="plain"
+                    :type="resolvePendingTaskMeta(row.pendingTaskType).type"
+                  >
+                    {{ resolvePendingTaskMeta(row.pendingTaskType).label }}
                   </el-tag>
-                  <el-tag v-if="row.pendingSignCount" size="small" type="primary">
-                    待签 {{ row.pendingSignCount }}
-                  </el-tag>
-                  <el-tag v-if="row.pendingAmendmentCount" size="small" type="danger">
-                    待变更 {{ row.pendingAmendmentCount }}
-                  </el-tag>
-                  <span v-if="!row.pendingSealCount && !row.pendingSignCount && !row.pendingAmendmentCount" class="muted-text">
-                    无待办
+                  <span v-else-if="row.chainStatus === 'CONFIRMED'" class="chain-subtle-label">
+                    已上链
                   </span>
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="最近动态" width="165">
-              <template #default="{ row }">
-                {{ row.latestActivityAt || "-" }}
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="220" fixed="right">
-              <template #default="{ row }">
-                <el-button
-                  link
-                  type="primary"
-                  :icon="User"
-                  @click.stop="router.push(`/contracts/originals/${row.templateId}/participants`)"
-                >
-                  人员列表
-                </el-button>
-                <el-button
-                  link
-                  type="primary"
-                  @click.stop="openVersionDrawer(row.templateId)"
-                >
-                  版本与画框
-                </el-button>
-                <el-button
-                  v-if="canLaunchContract && row.latestPublishedVersionId"
-                  link
-                  type="success"
-                  @click.stop="goLaunchSigning(row.templateId)"
-                >
-                  发起签约
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
 
-          <!-- 员工或历史只读视图：仅展示本人已签/待签原件 -->
-          <el-table
-            v-else
-            v-loading="loading"
-            :data="originals"
-            stripe
-            :empty-text="isHistoricalMode ? '您在该历史组织暂无签署记录' : '暂无与您相关的合同原件'"
-            @row-click="handleOriginalRowClick"
-          >
-            <el-table-column label="合同原件名称" min-width="210">
+            <el-table-column label="迭代 / 变更" width="125">
               <template #default="{ row }">
-                <div class="link-cell" @click.stop="row.myContractId && goContractDetail(row.myContractId)">
-                  <span class="orig-name">{{ row.templateName }}</span>
-                  <span class="orig-code mono-text">{{ row.templateCode }}</span>
+                <div class="iter-cell">
+                  <span class="iter-main tabular-nums">{{ row.iterationCount || 1 }} 次迭代</span>
+                  <span v-if="formatIterationSubline(row as ContractSignerPairItem)" class="muted-text">
+                    {{ formatIterationSubline(row as ContractSignerPairItem) }}
+                  </span>
                 </div>
               </template>
             </el-table-column>
-            <el-table-column prop="category" label="性质 / 类别" width="120">
-              <template #default="{ row }">
-                {{ row.category || "-" }}
-              </template>
-            </el-table-column>
-            <el-table-column label="我的合同编号" width="180">
-              <template #default="{ row }">
-                <span class="mono-text">{{ row.myContractNo || (row.myContractId ? `#${row.myContractId}` : "-") }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="版本" width="80">
-              <template #default="{ row }">
-                v{{ row.myCurrentVersionNo ?? row.latestPublishedVersionNo ?? 1 }}
-              </template>
-            </el-table-column>
-            <el-table-column label="状态" width="130">
-              <template #default="{ row }">
-                <StatusTag v-if="row.myContractStatus" kind="contract" :value="row.myContractStatus" />
-                <span v-else>-</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="变更次数" width="90">
-              <template #default="{ row }">
-                {{ row.myAmendmentCount ?? 0 }} 次
-              </template>
-            </el-table-column>
+
             <el-table-column label="最近动态" width="165">
               <template #default="{ row }">
-                {{ row.latestActivityAt || "-" }}
+                <span class="tabular-nums">{{ row.updatedAt || row.createdAt || "-" }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="210" fixed="right">
+
+            <el-table-column label="操作" width="175" fixed="right">
               <template #default="{ row }">
                 <el-button
-                  v-if="!isHistoricalMode && row.myPendingTaskId && row.myContractId"
+                  v-if="canAmend && (row.status === 'SIGNED' || row.status === 'ON_CHAIN')"
+                  link
                   type="primary"
-                  size="small"
-                  :icon="EditPen"
-                  @click.stop="goSignWorkspace(row.myContractId, row.myPendingTaskId)"
+                  :icon="Edit"
+                  @click.stop="openCreateAmendDialog(row as ContractSignerPairItem)"
                 >
-                  {{ row.myPendingTaskType === "AMENDMENT_CONFIRM" ? "去确认变更" : "去签署" }}
+                  发起变更
                 </el-button>
                 <el-button
-                  v-if="row.myContractId"
                   link
                   type="primary"
                   :icon="View"
-                  @click.stop="goContractDetail(row.myContractId)"
+                  @click.stop="goContractDetail(row.contractId)"
                 >
-                  查看历史
+                  查看详情
                 </el-button>
               </template>
             </el-table-column>
           </el-table>
+
+          <div v-if="total > 0" class="table-pager">
+            <el-pagination
+              v-model:current-page="pageNum"
+              v-model:page-size="pageSize"
+              :page-sizes="[10, 20, 50]"
+              :total="total"
+              layout="total, sizes, prev, pager, next"
+              @current-change="loadSignerPairs"
+              @size-change="handleSearch"
+            />
+          </div>
         </el-tab-pane>
 
         <el-tab-pane
-          v-if="!isHistoricalMode && userStore.hasActiveOrg"
+          v-if="userStore.hasActiveOrg"
           :label="`待我处理 (${myTasks.length})`"
           name="todo"
         >
@@ -919,11 +801,11 @@ onMounted(async () => {
         </el-tab-pane>
 
         <el-tab-pane
-          v-if="isManagerView && !isHistoricalMode"
+          v-if="isManagerView"
           :label="`待办盖章与变更 (${pendingSealContracts.length + amendments.length})`"
           name="sealAmend"
         >
-          <div v-loading="sealAmendLoading">
+          <div v-loading="sealAmendLoading" class="tab-padded">
             <div class="sub-section-head">
               <h3 class="sub-section-title">
                 待企业盖章合同（{{ pendingSealContracts.length }}）
@@ -975,7 +857,7 @@ onMounted(async () => {
                   v-model="amendmentStatusFilter"
                   placeholder="协议状态筛选"
                   clearable
-                  style="width: 165px"
+                  class="toolbar-select"
                   @change="loadSealAndAmendments"
                 >
                   <el-option label="草稿" value="DRAFT" />
@@ -990,7 +872,7 @@ onMounted(async () => {
                   type="primary"
                   size="small"
                   :icon="Plus"
-                  @click="openCreateAmendDialog"
+                  @click="openCreateAmendDialog()"
                 >
                   发起变更
                 </el-button>
@@ -1058,28 +940,6 @@ onMounted(async () => {
       </el-tabs>
     </el-card>
 
-    <OriginalUploadDialog
-      v-model="uploadDialogVisible"
-      @created="handleOriginalCreated"
-    />
-
-    <OriginalVersionDrawer
-      ref="versionDrawerRef"
-      v-model="versionDrawerVisible"
-      :template-id="versionDrawerTemplateId"
-      @open-editor="handleOpenEditor"
-      @changed="loadOriginals"
-    />
-
-    <SignFieldEditorDialog
-      v-model="editorVisible"
-      :template="editorTemplate"
-      :version="editorVersion"
-      :readonly="editorReadonly"
-      @saved="handleEditorChanged"
-      @published="handleEditorChanged"
-    />
-
     <el-dialog v-model="sealDialogVisible" title="使用组织电子印章盖章" width="460px">
       <div class="mb-3 muted-text">
         盖章目标：{{ sealTargetLabel }}
@@ -1090,7 +950,7 @@ onMounted(async () => {
             <el-option
               v-for="seal in seals"
               :key="seal.id"
-              :label="`${seal.sealName} (${seal.sealType || '印章'})`"
+              :label="`${seal.sealName}（${formatSealTypeLabel(seal.sealType)}）`"
               :value="seal.id"
             />
           </el-select>
@@ -1114,9 +974,9 @@ onMounted(async () => {
         <el-form-item label="目标合同" required>
           <el-select v-model="createAmendForm.contractId" filterable placeholder="选择要变更的合同" class="w-full">
             <el-option
-              v-for="item in allContractsForAmend"
+              v-for="item in amendContractOptions"
               :key="item.id"
-              :label="`${item.contractNo} · ${item.title} (${item.status})`"
+              :label="item.label"
               :value="item.id"
             />
           </el-select>
@@ -1167,7 +1027,7 @@ onMounted(async () => {
             v{{ currentAmendment.baseVersionNo ?? "-" }} → v{{ currentAmendment.newVersionNo ?? "-" }}
           </el-descriptions-item>
           <el-descriptions-item label="员工决策">
-            {{ currentAmendment.employeeDecision || "待处理" }}
+            {{ formatEmployeeDecisionLabel(currentAmendment.employeeDecision) }}
             <span v-if="currentAmendment.employeeComment"> · {{ currentAmendment.employeeComment }}</span>
           </el-descriptions-item>
           <el-descriptions-item label="前序存证 ID">
@@ -1205,29 +1065,15 @@ onMounted(async () => {
   gap: 8px;
 }
 
-.filter-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
+.flush-tabs {
+  :deep(.el-tabs__header) {
+    margin: 0;
+    padding: 0 16px;
+  }
 }
 
-.filter-left {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.readonly-pill {
-  padding: 4px 10px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--z-ink-muted);
-  background-color: var(--z-muted);
-  border: 1px solid var(--z-border);
+.tab-padded {
+  padding: 16px;
 }
 
 .link-cell {
@@ -1275,9 +1121,78 @@ onMounted(async () => {
   color: var(--z-ink);
 }
 
+.signer-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.signer-avatar {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  background-color: var(--z-avatar-bg);
+  color: var(--z-avatar-fg);
+}
+
+.signer-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.signer-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.signer-name {
+  font-weight: 600;
+  color: var(--z-ink);
+}
+
+.signer-username {
+  font-size: 12px;
+  color: var(--z-ink-muted);
+}
+
+.status-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chain-subtle-label {
+  font-size: 11.5px;
+  color: var(--z-success-fg);
+}
+
+.iter-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.iter-main {
+  font-weight: 500;
+  color: var(--z-ink);
+}
+
+:deep(.contracts-table) {
+  tbody tr {
+    cursor: pointer;
+  }
+}
+
 .sub-section-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 </style>

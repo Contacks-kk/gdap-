@@ -18,6 +18,7 @@ public class LaborContract {
 
     @TableId(type = IdType.AUTO)
     private Long id;
+    private String scopeType;
     private Long orgId;
     private String contractNo;
     private String title;

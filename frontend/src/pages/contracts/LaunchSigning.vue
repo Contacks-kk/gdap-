@@ -100,6 +100,21 @@ const filteredMembers = computed(() => {
   })
 })
 
+const SEAL_TYPE_LABELS: Record<string, string> = {
+  OFFICIAL: "企业公章",
+  CONTRACT: "合同专用章",
+  LEGAL_REP: "法人名章",
+  PERSONAL_SIGN: "手写签名章"
+}
+
+/** 将印章类型枚举映射为中文标签 */
+function formatSealTypeLabel(sealType?: string | null): string {
+  if (!sealType) {
+    return "印章"
+  }
+  return SEAL_TYPE_LABELS[sealType.toUpperCase()] || "印章"
+}
+
 /** 解析版本哈希字符串 */
 function getVersionHash(ver?: TemplateVersionItem | null): string {
   if (!ver) {
@@ -421,9 +436,9 @@ onMounted(() => {
             v-model="memberKeyword"
             placeholder="搜索姓名 / 账号 / 工号 / 手机"
             clearable
-            style="width: 260px"
+            class="toolbar-input"
           />
-          <el-select v-model="deptFilter" placeholder="按部门筛选" clearable style="width: 180px">
+          <el-select v-model="deptFilter" placeholder="按部门筛选" clearable class="toolbar-select">
             <el-option v-for="dept in deptOptions" :key="dept" :label="dept" :value="dept" />
           </el-select>
         </div>
@@ -517,7 +532,7 @@ onMounted(() => {
                   <el-option
                     v-for="seal in seals"
                     :key="seal.id"
-                    :label="`${seal.sealName} (${seal.sealType || '印章'})`"
+                    :label="`${seal.sealName}（${formatSealTypeLabel(seal.sealType)}）`"
                     :value="seal.id"
                   />
                 </el-select>

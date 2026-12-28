@@ -14,15 +14,15 @@ const props = withDefaults(defineProps<Props>(), {
 const badgeMeta = computed(() => {
   if (props.mode === "FISCO") {
     return {
-      label: "FISCO 上链",
-      tip: "数据已通过 FISCO BCOS 联盟链节点共识上链存证，具备链上区块高度与交易哈希。",
+      label: "联盟链上链",
+      tip: "数据已通过联盟链节点共识上链存证，具备链上区块高度与交易哈希。",
       cls: "chain-badge--fisco"
     }
   }
   if (props.mode === "LOCAL") {
     return {
-      label: "LOCAL 仿真",
-      tip: "当前记录运行于本地仿真存证模式，仅用于开发联调，不可视为真实 FISCO BCOS 链上存证。",
+      label: "本地仿真",
+      tip: "当前记录运行于本地仿真存证模式，仅用于开发联调，不可视为真实链上存证。",
       cls: "chain-badge--local"
     }
   }

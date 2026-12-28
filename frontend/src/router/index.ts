@@ -68,6 +68,15 @@ export const constantRoutes: RouteRecordRaw[] = [
     }
   },
   {
+    path: "/personal/sign/:token",
+    name: "AcceptPersonalSign",
+    component: () => import("@/pages/personal/AcceptPersonalSign.vue"),
+    meta: {
+      hidden: true,
+      title: "确认个人签约邀请"
+    }
+  },
+  {
     path: "/select-org",
     name: "OrgSelect",
     component: () => import("@/pages/org-select/index.vue"),
@@ -130,7 +139,7 @@ export const dynamicRoutes: RouteRecordRaw[] = [
       elIcon: "OfficeBuilding",
       alwaysShow: true,
       requiresOrg: true,
-      permissions: ["org:manage", "org:member:manage", "org:role:assign", "org:seal:manage", "org:invite:create"]
+      permissions: ["org:manage", "org:member:manage", "org:role:assign", "org:invite:create"]
     },
     children: [
       {
@@ -165,12 +174,9 @@ export const dynamicRoutes: RouteRecordRaw[] = [
       },
       {
         path: "seals",
-        component: () => import("@/pages/admin/org/SealManage.vue"),
-        name: "SealManage",
+        redirect: "/contracts/seals",
         meta: {
-          title: "组织印章管理",
-          requiresOrg: true,
-          permissions: ["org:seal:manage", "org:manage"]
+          hidden: true
         }
       },
       {
@@ -186,13 +192,16 @@ export const dynamicRoutes: RouteRecordRaw[] = [
     ]
   },
 
-  // ==================== 统一合同管理（原件 / 待办 / 盖章与变更 / 历史归档） ====================
+  // ==================== 组织签约管理（合同台账 / 合同原件 / 组织印章） ====================
   {
     path: "/contracts",
     component: Layouts,
     name: "ContractManagement",
     meta: {
-      requiresOrg: false
+      title: "组织签约",
+      elIcon: "Suitcase",
+      alwaysShow: true,
+      requiresOrg: true
     },
     children: [
       {
@@ -200,9 +209,34 @@ export const dynamicRoutes: RouteRecordRaw[] = [
         component: () => import("@/pages/contracts/index.vue"),
         name: "ContractCenter",
         meta: {
-          title: "合同管理",
+          title: "合同台账",
           elIcon: "DocumentChecked",
-          requiresOrg: false
+          activeMenu: "/contracts",
+          requiresOrg: true
+        }
+      },
+      {
+        path: "originals",
+        component: () => import("@/pages/contracts/OriginalsManage.vue"),
+        name: "ContractOriginalsManage",
+        meta: {
+          title: "合同原件",
+          elIcon: "Files",
+          activeMenu: "/contracts/originals",
+          requiresOrg: true,
+          permissions: ["template:view", "template:draft", "template:publish", "contract:view_all"]
+        }
+      },
+      {
+        path: "seals",
+        component: () => import("@/pages/admin/org/SealManage.vue"),
+        name: "SealManage",
+        meta: {
+          title: "组织印章",
+          elIcon: "Stamp",
+          activeMenu: "/contracts/seals",
+          requiresOrg: true,
+          permissions: ["org:seal:manage", "org:manage"]
         }
       },
       {
@@ -342,6 +376,83 @@ export const dynamicRoutes: RouteRecordRaw[] = [
     ]
   },
 
+  // ==================== 个人签约管理（个人空间主入口） ====================
+  {
+    path: "/personal/contracts",
+    component: Layouts,
+    name: "PersonalContractsRoot",
+    meta: {
+      title: "个人签约",
+      elIcon: "UserFilled",
+      alwaysShow: true,
+      requiresOrg: false,
+      personalOnly: true
+    },
+    children: [
+      {
+        path: "",
+        component: () => import("@/pages/personal/PersonalContracts.vue"),
+        name: "PersonalContracts",
+        meta: {
+          title: "个人合同",
+          elIcon: "Document",
+          activeMenu: "/personal/contracts",
+          requiresOrg: false,
+          personalOnly: true
+        }
+      },
+      // 保留绝对路径以维持 /personal/originals 与 /personal/seals 既有 URL 不变
+      {
+        path: "/personal/originals",
+        component: () => import("@/pages/personal/PersonalOriginals.vue"),
+        name: "PersonalOriginals",
+        meta: {
+          title: "个人原件",
+          elIcon: "DocumentCopy",
+          activeMenu: "/personal/originals",
+          requiresOrg: false,
+          personalOnly: true
+        }
+      },
+      {
+        path: "/personal/seals",
+        component: () => import("@/pages/personal/PersonalSeals.vue"),
+        name: "PersonalSeals",
+        meta: {
+          title: "个人印章",
+          elIcon: "EditPen",
+          activeMenu: "/personal/seals",
+          requiresOrg: false,
+          personalOnly: true
+        }
+      },
+      {
+        path: "create",
+        component: () => import("@/pages/personal/PersonalCreate.vue"),
+        name: "PersonalContractCreate",
+        meta: {
+          title: "发起个人签约",
+          hidden: true,
+          activeMenu: "/personal/contracts",
+          requiresOrg: false,
+          personalOnly: true
+        }
+      },
+      {
+        path: ":id",
+        component: () => import("@/pages/personal/PersonalContractDetail.vue"),
+        name: "PersonalContractDetail",
+        meta: {
+          title: "个人协议详情",
+          hidden: true,
+          activeMenu: "/personal/contracts",
+          requiresOrg: false,
+          personalOnly: true
+        }
+      }
+    ]
+  },
+
   // ==================== 个人跨组织历史存档 ====================
   {
     path: "/personal",
@@ -350,8 +461,7 @@ export const dynamicRoutes: RouteRecordRaw[] = [
     name: "PersonalWorkspace",
     meta: {
       title: "个人工作台",
-      elIcon: "FolderOpened",
-      alwaysShow: true
+      elIcon: "FolderOpened"
     },
     children: [
       {

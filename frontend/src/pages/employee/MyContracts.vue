@@ -49,6 +49,23 @@ const enrichedTasks = computed<EnrichedSignTask[]>(() => {
     })
 })
 
+const EMPLOYEE_DECISION_LABELS: Record<string, string> = {
+  ACCEPTED: "已同意",
+  APPROVED: "已同意",
+  REJECTED: "已拒绝",
+  PENDING: "待处理",
+  PENDING_EMPLOYEE: "待处理",
+  PENDING_SEAL: "待盖章"
+}
+
+/** 将变更决定枚举映射为中文业务标签 */
+function formatEmployeeDecisionLabel(decision?: string | null): string {
+  if (!decision) {
+    return "待处理"
+  }
+  return EMPLOYEE_DECISION_LABELS[decision.toUpperCase()] || "待处理"
+}
+
 /** 加载当前用户的签署任务及关联合同基础信息 */
 async function loadMyTasks() {
   loading.value = true
@@ -179,22 +196,24 @@ onMounted(() => {
       </el-button>
     </div>
 
-    <el-card shadow="never">
-      <el-tabs v-model="activeTab" @tab-change="handleTabChange">
-        <el-tab-pane label="待我签署 (PENDING)" name="PENDING" />
-        <el-tab-pane label="已完成签署 (COMPLETED)" name="COMPLETED" />
+    <el-card shadow="never" class="table-flush-card">
+      <el-tabs v-model="activeTab" class="flush-tabs" @tab-change="handleTabChange">
+        <el-tab-pane label="待我签署" name="PENDING" />
+        <el-tab-pane label="已完成签署" name="COMPLETED" />
         <el-tab-pane label="全部任务" name="ALL" />
         <el-tab-pane label="变更确认" name="AMENDMENTS" />
       </el-tabs>
 
-      <div class="toolbar">
-        <el-input
-          v-if="activeTab !== 'AMENDMENTS'"
-          v-model="keyword"
-          placeholder="筛选任务编号 / 合同编号 / 合同标题"
-          clearable
-          style="width: 280px"
-        />
+      <div class="toolbar-top">
+        <div class="toolbar-filters">
+          <el-input
+            v-if="activeTab !== 'AMENDMENTS'"
+            v-model="keyword"
+            placeholder="筛选任务编号 / 合同编号 / 合同标题"
+            clearable
+            class="toolbar-input"
+          />
+        </div>
         <el-button :icon="Refresh" :loading="loading || amendmentsLoading" @click="handleRefresh">
           刷新
         </el-button>
@@ -205,7 +224,7 @@ onMounted(() => {
         type="warning"
         show-icon
         :closable="false"
-        class="mb-3"
+        class="mx-4 mt-3"
         :title="`暂未拉取到数据：${loadError}`"
       />
 
@@ -216,8 +235,8 @@ onMounted(() => {
         stripe
         empty-text="当前分类下暂无签署任务"
       >
-        <el-table-column prop="taskNo" label="任务编号" width="185" />
-        <el-table-column label="任务类型" width="105">
+        <el-table-column prop="taskNo" label="任务编号" min-width="155" show-overflow-tooltip />
+        <el-table-column label="任务类型" width="95">
           <template #default="{ row }">
             <el-tag
               size="small"
@@ -228,35 +247,43 @@ onMounted(() => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="合同编号" width="185">
+        <el-table-column label="合同编号" min-width="155" show-overflow-tooltip>
           <template #default="{ row }">
-            {{ row.contract?.contractNo || `合同 #${row.contractId}` }}
+            <span class="mono-text">{{ row.contract?.contractNo || `合同 #${row.contractId}` }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="合同标题" min-width="200" show-overflow-tooltip>
+        <el-table-column label="合同标题" min-width="160" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.contract?.title || "-" }}
           </template>
         </el-table-column>
-        <el-table-column label="签署顺位" width="90">
+        <el-table-column label="顺位" width="66">
           <template #default="{ row }">
             #{{ row.signOrder }}
           </template>
         </el-table-column>
-        <el-table-column label="任务状态" width="125">
+        <el-table-column label="任务状态" width="105">
           <template #default="{ row }">
             <StatusTag kind="task" :value="row.taskStatus" />
           </template>
         </el-table-column>
-        <el-table-column label="合同状态" width="125">
+        <el-table-column label="合同状态" width="110">
           <template #default="{ row }">
             <StatusTag v-if="row.contract?.status" kind="contract" :value="row.contract.status" />
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column prop="dueAt" label="签署截止" width="165" />
-        <el-table-column prop="completedAt" label="完成时间" width="165" />
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column prop="dueAt" label="签署截止" width="152">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.dueAt || "-" }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="completedAt" label="完成时间" width="152">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.completedAt || "-" }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="136" fixed="right">
           <template #default="{ row }">
             <el-button
               v-if="row.taskStatus === 'PENDING'"
@@ -308,9 +335,9 @@ onMounted(() => {
             <StatusTag kind="amendment" :value="row.status" />
           </template>
         </el-table-column>
-        <el-table-column prop="employeeDecision" label="我的决定" width="110">
+        <el-table-column label="我的决定" width="100">
           <template #default="{ row }">
-            {{ row.employeeDecision || "待处理" }}
+            {{ formatEmployeeDecisionLabel(row.employeeDecision) }}
           </template>
         </el-table-column>
         <el-table-column prop="createdAt" label="发起时间" width="165" />
@@ -387,43 +414,21 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.page-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 16px;
+.flush-tabs {
+  :deep(.el-tabs__header) {
+    margin: 0;
+    padding: 0 16px;
+  }
 }
 
 .amend-desc {
   margin-top: 4px;
   font-size: 13px;
-  color: var(--el-text-color-secondary);
+  color: var(--z-ink-muted);
 }
 
 .text-muted {
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--z-ink-muted);
 }
 </style>

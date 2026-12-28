@@ -17,6 +17,7 @@ public class SignTask {
     @TableId(type = IdType.AUTO)
     private Long id;
     private String taskNo;
+    private String scopeType;
     private Long orgId;
     private Long contractId;
     private Long amendmentId;

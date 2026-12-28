@@ -30,26 +30,50 @@ const activeRouteName = ref<RouteRecordNameGeneric | undefined>(undefined)
 const isPressUpOrDown = ref<boolean>(false)
 
 /** 控制搜索对话框宽度 */
-const modalWidth = computed(() => (isMobile.value ? "80vw" : "40vw"))
+const modalWidth = computed(() => {
+  return isMobile.value ? "calc(100vw - 32px)" : "540px"
+})
 
 /** 树形菜单 */
 const menus = computed(() => cloneDeep(usePermissionStore().routes))
+
+/** 判断路由是否可在搜索结果中直接导航（排除隐藏页及动态参数页） */
+function isSearchableRoute(menu: RouteRecordRaw): boolean {
+  if (menu.meta?.hidden) {
+    return false
+  }
+  const path = typeof menu.path === "string" ? menu.path : ""
+  if (path && !isExternal(path) && path.includes(":")) {
+    return false
+  }
+  return Boolean(menu.meta?.title)
+}
 
 /** 搜索（防抖） */
 const handleSearch = debounce(() => {
   const flatMenus = flatTree(menus.value)
   const _keywords = keyword.value.toLocaleLowerCase().trim()
-  result.value = flatMenus.filter(menu => keyword.value ? menu.meta?.title?.toLocaleLowerCase().includes(_keywords) : false)
+
+  // 仅匹配可见且无动态参数的菜单标题
+  result.value = _keywords
+    ? flatMenus.filter(menu => isSearchableRoute(menu) && menu.meta?.title?.toLocaleLowerCase().includes(_keywords))
+    : []
+
   // 默认选中搜索结果的第一项
   const length = result.value?.length
   activeRouteName.value = length > 0 ? result.value[0].name : undefined
-}, 500)
+}, 200)
 
 /** 将树形菜单扁平化为一维数组，用于菜单搜索 */
 function flatTree(arr: RouteRecordRaw[], result: RouteRecordRaw[] = []) {
   arr.forEach((item) => {
+    if (item.meta?.hidden) {
+      return
+    }
     result.push(item)
-    item.children && flatTree(item.children, result)
+    if (item.children) {
+      flatTree(item.children, result)
+    }
   })
   return result
 }
@@ -185,6 +209,8 @@ function handleReleaseUpOrDown() {
 
 <style lang="scss">
 .search-modal-private {
+  max-width: min(540px, calc(100vw - 32px));
+
   .svg-icon {
     font-size: 18px;
   }
@@ -192,7 +218,7 @@ function handleReleaseUpOrDown() {
     display: none;
   }
   .el-dialog__footer {
-    border-top: 1px solid var(--el-border-color);
+    border-top: 1px solid var(--z-border);
     padding-top: var(--el-dialog-padding-primary);
   }
 }

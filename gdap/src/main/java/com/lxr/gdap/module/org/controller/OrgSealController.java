@@ -63,10 +63,13 @@ public class OrgSealController {
     public Result<OrgSealDTO> createSealMultipart(
             @RequestParam("sealName") String sealName,
             @RequestParam(value = "sealType", defaultValue = "OFFICIAL") String sealType,
+            @RequestParam(value = "sourceType", required = false) String sourceType,
             @RequestParam(value = "custodianMemberId", required = false) Long custodianMemberId,
             @RequestParam("file") MultipartFile file
     ) {
-        return Result.ok(orgSealService.createSealFromMultipart(sealName, sealType, custodianMemberId, file));
+        return Result.ok(
+                orgSealService.createSealFromMultipart(sealName, sealType, sourceType, custodianMemberId, file)
+        );
     }
 
     /**

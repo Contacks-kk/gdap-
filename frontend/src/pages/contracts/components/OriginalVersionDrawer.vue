@@ -263,18 +263,38 @@ defineExpose({
   refresh: loadVersions
 })
 
+const drawerSize = ref("min(820px, 100vw)")
+
+/** 根据视口宽度同步抽屉响应式宽度 */
+function syncDrawerSize() {
+  if (typeof window === "undefined") {
+    return
+  }
+  drawerSize.value = window.innerWidth <= 820 ? "100%" : "820px"
+}
+
 watch(
   () => [props.modelValue, props.templateId],
   ([isOpen]) => {
     if (isOpen && props.templateId) {
+      syncDrawerSize()
       loadVersions()
     }
   }
 )
+
+onMounted(() => {
+  syncDrawerSize()
+  window.addEventListener("resize", syncDrawerSize)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", syncDrawerSize)
+})
 </script>
 
 <template>
-  <el-drawer v-model="visible" title="合同原件版本与画框管理" size="780px">
+  <el-drawer v-model="visible" title="合同原件版本与画框管理" :size="drawerSize">
     <div v-loading="detailLoading">
       <template v-if="currentTemplate">
         <div class="drawer-head">
@@ -298,49 +318,50 @@ watch(
         </div>
 
         <el-table :data="versionList" stripe class="mt-3" empty-text="暂无版本记录">
-          <el-table-column label="版本" width="70">
+          <el-table-column label="版本" width="56">
             <template #default="{ row }">
               v{{ row.versionNo }}
             </template>
           </el-table-column>
-          <el-table-column label="来源" width="72">
+          <el-table-column label="来源" width="64">
             <template #default="{ row }">
               <el-tag size="small" effect="plain" :type="row.sourceType === 'FILE' ? 'success' : 'info'">
                 {{ row.sourceType === "FILE" ? "文件" : "HTML" }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="128">
+          <el-table-column label="状态" min-width="104">
             <template #default="{ row }">
               <StatusTag kind="templateVersion" :value="getVersionStatus(row as TemplateVersionItem)" />
             </template>
           </el-table-column>
-          <el-table-column label="签名框" width="80">
+          <el-table-column label="签名框" width="68">
             <template #default="{ row }">
               <span v-if="row.sourceType === 'FILE'">{{ parseSignFieldsJson(row.signFieldsJson).length }} 个</span>
               <span v-else>-</span>
             </template>
           </el-table-column>
-          <el-table-column label="原件哈希" width="150">
+          <el-table-column label="原件哈希" min-width="124">
             <template #default="{ row }">
-              <el-button
+              <button
                 v-if="getVersionHash(row as TemplateVersionItem)"
-                link
-                type="primary"
+                type="button"
+                class="hash-chip hash-copy-btn"
+                title="点击复制完整原件哈希"
                 @click="copyToClipboard(getVersionHash(row as TemplateVersionItem), '原件哈希')"
               >
-                <span class="mono-text">{{ formatShortHash(getVersionHash(row as TemplateVersionItem), 7, 5) }}</span>
-              </el-button>
+                {{ formatShortHash(getVersionHash(row as TemplateVersionItem), 7, 5) }}
+              </button>
               <span v-else>-</span>
             </template>
           </el-table-column>
-          <el-table-column label="链上模式" width="110">
+          <el-table-column label="链上模式" width="98">
             <template #default="{ row }">
               <ChainModeBadge v-if="row.chainMode" :mode="row.chainMode" />
               <span v-else>-</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" min-width="210" fixed="right">
+          <el-table-column label="操作" min-width="186" fixed="right">
             <template #default="{ row }">
               <el-button
                 v-if="row.sourceType === 'FILE' && getVersionStatus(row as TemplateVersionItem) === 'DRAFT' && canDraft"
@@ -452,7 +473,7 @@ watch(
 
 .drawer-title {
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--z-ink);
 }
 
@@ -462,8 +483,12 @@ watch(
   color: var(--z-ink-muted);
 }
 
-.mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
+.hash-copy-btn {
+  border: none;
+  cursor: pointer;
+
+  &:hover {
+    opacity: 0.82;
+  }
 }
 </style>

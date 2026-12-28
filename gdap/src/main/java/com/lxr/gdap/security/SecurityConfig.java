@@ -72,6 +72,7 @@ public class SecurityConfig {
                                 "/api/auth/login",
                                 "/api/auth/register",
                                 "/api/invitations/preview/**",
+                                "/api/personal/invites/preview/**",
                                 "/api/verify/public/**",
                                 "/api/assets/public/**",
                                 "/v3/api-docs/**",

@@ -5,6 +5,7 @@ import com.lxr.gdap.common.api.Result;
 import com.lxr.gdap.common.constant.SecurityConstants;
 import com.lxr.gdap.module.auth.dto.CurrentContextResponse;
 import com.lxr.gdap.module.auth.dto.DefaultOrgUpdateRequest;
+import com.lxr.gdap.module.auth.dto.DefaultWorkspaceUpdateRequest;
 import com.lxr.gdap.module.auth.dto.LoginRequest;
 import com.lxr.gdap.module.auth.dto.LoginResponse;
 import com.lxr.gdap.module.auth.dto.MyOrgsResponse;
@@ -119,6 +120,19 @@ public class AuthController {
         LoginUser current = SecurityUtils.requireCurrentUser();
         Long orgId = request != null ? request.getOrgId() : null;
         return Result.ok(authService.updateDefaultOrg(current.getUserId(), orgId));
+    }
+
+    /**
+     * Update default login workspace preference (PERSONAL or ORG with optional defaultOrgId).
+     */
+    @Operation(summary = "Update default workspace preference")
+    @AuditOperation(module = "AUTH", action = "UPDATE_DEFAULT_WORKSPACE")
+    @PutMapping("/default-workspace")
+    public Result<MyOrgsResponse> updateDefaultWorkspace(@RequestBody DefaultWorkspaceUpdateRequest request) {
+        LoginUser current = SecurityUtils.requireCurrentUser();
+        String workspaceType = request != null ? request.getWorkspaceType() : null;
+        Long defaultOrgId = request != null ? request.getDefaultOrgId() : null;
+        return Result.ok(authService.updateDefaultWorkspace(current.getUserId(), workspaceType, defaultOrgId));
     }
 
     /**

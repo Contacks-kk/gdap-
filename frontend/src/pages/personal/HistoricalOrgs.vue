@@ -3,9 +3,10 @@ import type { ContractItem } from "@@/types/domain"
 import { fetchContractVersionPdfBlobApi, getMyContractHistoryApi } from "@@/apis/contracts"
 import StatusTag from "@@/components/StatusTag/index.vue"
 import { copyToClipboard, formatShortHash } from "@@/utils/crypto"
-import { Download, Refresh } from "@element-plus/icons-vue"
+import { Download, Refresh, View } from "@element-plus/icons-vue"
 import { useUserStore } from "@/pinia/stores/user"
 
+const router = useRouter()
 const userStore = useUserStore()
 
 const activeTab = ref<"orgs" | "contracts">("orgs")
@@ -41,6 +42,20 @@ async function loadArchiveData() {
   } finally {
     loading.value = false
   }
+}
+
+/** 跳转到历史已签署合同只读详情页 */
+function goContractDetail(row: ContractItem) {
+  if (row.orgId) {
+    router.push({
+      path: `/contracts/detail/${row.id}`,
+      query: {
+        orgId: String(row.orgId)
+      }
+    })
+    return
+  }
+  router.push(`/contracts/detail/${row.id}`)
 }
 
 /** 下载历史已签署合同定稿 PDF（只读跨组织接口） */
@@ -79,7 +94,7 @@ onMounted(() => {
           历史组织与个人签署存档
         </h2>
         <p class="page-subtitle">
-          仅展示您已离职（LEFT）的历史组织及本人曾签署的劳动合同只读归档，不提供任何原组织模板库或内部协作权限。
+          仅展示您已离职的历史组织及本人曾签署的劳动合同只读归档，不提供任何原组织模板库或内部协作权限。
         </p>
       </div>
       <el-button :icon="Refresh" :loading="loading" @click="loadArchiveData">
@@ -92,7 +107,7 @@ onMounted(() => {
       show-icon
       :closable="false"
       class="mb-4"
-      title="数据隔离说明：离职后您的成员状态标记为 LEFT，无法再进入原组织切换工作台、模板库或管理面板，但可永久查阅和下载个人签署的定稿合同凭证。"
+      title="数据隔离说明：离职后您的成员状态标记为「已离职」，无法再进入原组织切换工作台、模板库或管理面板，但可永久查阅和下载个人签署的定稿合同凭证。"
     />
 
     <el-alert
@@ -153,48 +168,67 @@ onMounted(() => {
                 {{ row.orgName || (row.orgId ? `组织 #${row.orgId}` : "-") }}
               </template>
             </el-table-column>
-            <el-table-column prop="contractNo" label="合同编号" width="185" />
-            <el-table-column prop="title" label="合同标题" min-width="200" show-overflow-tooltip />
-            <el-table-column label="版本" width="75">
+            <el-table-column prop="contractNo" label="合同编号" min-width="155" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span class="mono-text">{{ row.contractNo }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="title" label="合同标题" min-width="160" show-overflow-tooltip />
+            <el-table-column label="版本" width="62">
               <template #default="{ row }">
                 v{{ row.currentVersionNo || 1 }}
               </template>
             </el-table-column>
-            <el-table-column label="合同状态" width="125">
+            <el-table-column label="合同状态" width="110">
               <template #default="{ row }">
                 <StatusTag kind="contract" :value="row.status" />
               </template>
             </el-table-column>
-            <el-table-column label="存证状态" width="115">
+            <el-table-column label="存证状态" width="102">
               <template #default="{ row }">
                 <StatusTag kind="evidence" :value="row.chainStatus" />
               </template>
             </el-table-column>
-            <el-table-column label="定稿哈希" width="160">
+            <el-table-column label="定稿哈希" width="148">
               <template #default="{ row }">
-                <el-button
+                <button
                   v-if="row.finalFileHash"
-                  link
-                  type="primary"
+                  type="button"
+                  class="hash-chip hash-copy-btn"
+                  title="点击复制完整定稿哈希"
                   @click="copyToClipboard(row.finalFileHash, '定稿哈希')"
                 >
-                  <span class="mono-text">{{ formatShortHash(row.finalFileHash, 8, 6) }}</span>
-                </el-button>
+                  {{ formatShortHash(row.finalFileHash, 6, 5) }}
+                </button>
                 <span v-else>-</span>
               </template>
             </el-table-column>
-            <el-table-column prop="createdAt" label="创建时间" width="165" />
-            <el-table-column label="操作" width="110" fixed="right">
+            <el-table-column prop="createdAt" label="创建时间" width="152">
               <template #default="{ row }">
-                <el-button
-                  link
-                  type="primary"
-                  :icon="Download"
-                  :loading="downloadingId === row.id"
-                  @click="handleDownloadContract(row as ContractItem)"
-                >
-                  下载PDF
-                </el-button>
+                <span class="tabular-nums">{{ row.createdAt || "-" }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="156" fixed="right">
+              <template #default="{ row }">
+                <div class="row-actions">
+                  <el-button
+                    link
+                    type="primary"
+                    :icon="View"
+                    @click="goContractDetail(row as ContractItem)"
+                  >
+                    查看详情
+                  </el-button>
+                  <el-button
+                    link
+                    type="primary"
+                    :icon="Download"
+                    :loading="downloadingId === row.id"
+                    @click="handleDownloadContract(row as ContractItem)"
+                  >
+                    下载PDF
+                  </el-button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
@@ -205,29 +239,18 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
-.page-header {
+.hash-copy-btn {
+  border: none;
+  cursor: pointer;
+
+  &:hover {
+    opacity: 0.82;
+  }
+}
+
+.row-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.page-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-}
-
-.mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
+  gap: 6px;
 }
 </style>

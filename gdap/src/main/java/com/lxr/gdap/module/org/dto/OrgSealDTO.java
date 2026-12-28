@@ -13,9 +13,12 @@ import java.time.LocalDateTime;
 public class OrgSealDTO {
 
     private Long id;
+    private String scopeType;
     private Long orgId;
+    private Long ownerUserId;
     private String sealName;
     private String sealType;
+    private String sourceType;
     private String imagePath;
     private Long custodianMemberId;
     private String custodianName;

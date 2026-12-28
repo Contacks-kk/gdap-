@@ -59,6 +59,28 @@ const filteredDepartments = computed(() => {
   )
 })
 
+const ROLE_CODE_LABELS: Record<string, string> = {
+  ORG_OWNER: "组织所有者",
+  ORG_ADMIN: "组织管理员",
+  HR_MANAGER: "HR 主管",
+  HR_OPERATOR: "HR 经办",
+  LEGAL_REVIEWER: "法务审核",
+  ADMIN_HR: "企业 HR 管理员",
+  EMPLOYEE: "普通员工",
+  VERIFIER: "外部验真用户"
+}
+
+/** 汇总组织成员角色中文显示名称 */
+function resolveOrgRoleLabels(roleNames?: string[] | null, roleCodes?: string[] | null) {
+  if (roleNames && roleNames.length > 0) {
+    return roleNames
+  }
+  if (roleCodes && roleCodes.length > 0) {
+    return roleCodes.map(code => ROLE_CODE_LABELS[code] || code)
+  }
+  return []
+}
+
 /** 加载当前组织的部门架构列表 */
 async function loadDepartments() {
   deptLoading.value = true
@@ -165,7 +187,7 @@ async function submitCreateOrg() {
       contactEmail: orgForm.contactEmail?.trim() || undefined,
       address: orgForm.address?.trim() || undefined
     })
-    ElMessage.success("新组织已创建，您已自动成为该组织所有者 (ORG_OWNER)")
+    ElMessage.success("新组织已创建，您已自动成为该组织所有者")
     orgDialogVisible.value = false
     await userStore.fetchMyOrgs()
 
@@ -216,7 +238,7 @@ onMounted(() => {
           组织与部门管理
         </h2>
         <p class="page-subtitle">
-          当前工作组织：{{ userStore.currentOrgName || "-" }}（orgId: #{{ userStore.currentOrgId ?? "-" }}）
+          当前工作组织：{{ userStore.currentOrgName || "-" }} · 管理品牌标识、部门层级与关联组织
         </p>
       </div>
       <el-button type="primary" :icon="Plus" @click="openCreateOrgDialog">
@@ -264,12 +286,12 @@ onMounted(() => {
       <el-tabs v-model="activeTab">
         <el-tab-pane label="当前组织部门架构" name="departments">
           <div class="toolbar">
-            <div class="toolbar-left">
+            <div class="toolbar-filters">
               <el-input
                 v-model="deptKeyword"
                 placeholder="筛选部门名称 / 编码 / 负责人"
                 clearable
-                style="width: 260px"
+                class="toolbar-input"
               />
               <el-button :icon="Refresh" :loading="deptLoading" @click="loadDepartments">
                 刷新
@@ -295,25 +317,41 @@ onMounted(() => {
           />
 
           <el-table v-loading="deptLoading" :data="filteredDepartments" stripe empty-text="暂无部门架构数据">
-            <el-table-column prop="id" label="ID" width="70" />
-            <el-table-column prop="deptName" label="部门名称" min-width="160" />
-            <el-table-column prop="deptCode" label="部门编码" width="140" />
-            <el-table-column label="所属组织" min-width="160">
+            <el-table-column prop="id" label="编号" width="68">
+              <template #default="{ row }">
+                <span class="tabular-nums">{{ row.id }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="deptName" label="部门名称" min-width="150" />
+            <el-table-column prop="deptCode" label="部门编码" width="130">
+              <template #default="{ row }">
+                <span class="mono-text">{{ row.deptCode }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="所属组织" min-width="150" show-overflow-tooltip>
               <template #default="{ row }">
                 {{ userStore.currentOrgName || `组织 #${row.orgId || row.companyId || userStore.currentOrgId}` }}
               </template>
             </el-table-column>
-            <el-table-column prop="leaderName" label="负责人" width="120" />
-            <el-table-column prop="sortOrder" label="排序" width="80" />
-            <el-table-column label="状态" width="90">
+            <el-table-column prop="leaderName" label="负责人" width="110" />
+            <el-table-column prop="sortOrder" label="排序" width="70">
+              <template #default="{ row }">
+                <span class="tabular-nums">{{ row.sortOrder ?? 0 }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="84">
               <template #default="{ row }">
                 <el-tag :type="Number(row.status) === 0 ? 'info' : 'success'" size="small">
                   {{ Number(row.status) === 0 ? "停用" : "正常" }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="createdAt" label="创建时间" width="170" />
-            <el-table-column label="操作" width="100" fixed="right">
+            <el-table-column prop="createdAt" label="创建时间" width="155">
+              <template #default="{ row }">
+                <span class="tabular-nums">{{ row.createdAt || "-" }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="90" fixed="right">
               <template #default="{ row }">
                 <el-button
                   v-permission="['org:manage']"
@@ -331,17 +369,21 @@ onMounted(() => {
 
         <el-tab-pane :label="`我参与的活跃组织 (${userStore.activeOrgs.length})`" name="organizations">
           <el-table :data="userStore.activeOrgs" stripe empty-text="暂无活跃组织">
-            <el-table-column prop="orgId" label="组织 ID" width="90" />
-            <el-table-column prop="orgName" label="组织名称" min-width="200" />
-            <el-table-column prop="unifiedSocialCreditCode" label="统一社会信用代码" min-width="180">
+            <el-table-column prop="orgId" label="编号" width="74">
               <template #default="{ row }">
-                {{ row.unifiedSocialCreditCode || "-" }}
+                <span class="tabular-nums">{{ row.orgId }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="orgName" label="组织名称" min-width="190" show-overflow-tooltip />
+            <el-table-column prop="unifiedSocialCreditCode" label="统一社会信用代码" min-width="175">
+              <template #default="{ row }">
+                <span class="mono-text">{{ row.unifiedSocialCreditCode || "-" }}</span>
               </template>
             </el-table-column>
             <el-table-column label="我的角色" min-width="160">
               <template #default="{ row }">
                 <el-tag
-                  v-for="rName in (row.roleNames?.length ? row.roleNames : row.roleCodes || [])"
+                  v-for="rName in resolveOrgRoleLabels(row.roleNames, row.roleCodes)"
                   :key="rName"
                   size="small"
                   class="mr-1"
@@ -350,7 +392,7 @@ onMounted(() => {
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="当前组织" width="100">
+            <el-table-column label="当前组织" width="100" fixed="right">
               <template #default="{ row }">
                 <el-tag v-if="row.orgId === userStore.currentOrgId" type="success" size="small">
                   当前所在
@@ -444,27 +486,6 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.page-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-}
-
 .org-logo-bar {
   display: flex;
   align-items: center;
@@ -517,13 +538,6 @@ onMounted(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  margin-bottom: 16px;
-}
-
-.toolbar-left {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
+  margin-bottom: 14px;
 }
 </style>

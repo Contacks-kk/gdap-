@@ -1,11 +1,13 @@
 <script lang="ts" setup>
 import { useLayoutMode } from "@@/composables/useLayoutMode"
+import { useTheme } from "@@/composables/useTheme"
 import { removeLayoutsConfig } from "@@/utils/local-storage"
 import { Refresh } from "@element-plus/icons-vue"
 import { useSettingsStore } from "@/pinia/stores/settings"
 import SelectLayoutMode from "./SelectLayoutMode.vue"
 
 const { isLeft } = useLayoutMode()
+const { themeList, activeThemeName, setTheme } = useTheme()
 
 const settingsStore = useSettingsStore()
 
@@ -58,6 +60,21 @@ function resetLayoutsConfig() {
     <h4>布局配置</h4>
     <SelectLayoutMode />
     <el-divider />
+    <h4>主题模式</h4>
+    <div class="theme-mode-group" role="group" aria-label="主题模式切换">
+      <button
+        v-for="theme in themeList"
+        :key="theme.name"
+        type="button"
+        class="theme-mode-btn"
+        :class="{ 'is-active': activeThemeName === theme.name }"
+        :aria-pressed="activeThemeName === theme.name"
+        @click="(e: MouseEvent) => setTheme(e, theme.name)"
+      >
+        {{ theme.title }}
+      </button>
+    </div>
+    <el-divider />
     <h4>功能配置</h4>
     <div v-for="(settingValue, settingName, index) in switchSettings" :key="index" class="setting-item">
       <span class="setting-name">{{ settingName }}</span>
@@ -74,6 +91,37 @@ function resetLayoutsConfig() {
 
 .setting-container {
   padding: 20px;
+  .theme-mode-group {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+    padding: 4px;
+    border-radius: var(--z-radius-sm);
+    background-color: var(--z-muted);
+    border: 1px solid var(--z-border);
+  }
+  .theme-mode-btn {
+    height: 32px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--z-ink-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+
+    &:hover {
+      color: var(--z-ink);
+    }
+
+    &.is-active {
+      background-color: var(--z-surface);
+      border-color: var(--z-border);
+      color: var(--z-accent-text);
+      font-weight: 600;
+    }
+  }
   .setting-item {
     font-size: 14px;
     color: var(--el-text-color-regular);

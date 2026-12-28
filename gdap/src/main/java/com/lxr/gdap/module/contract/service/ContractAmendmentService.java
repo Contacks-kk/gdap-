@@ -132,6 +132,7 @@ public class ContractAmendmentService {
         Long activeCount = amendmentMapper.selectCount(
                 new LambdaQueryWrapper<ContractAmendment>()
                         .eq(ContractAmendment::getOrgId, orgId)
+                        .eq(ContractAmendment::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractAmendment::getContractId, contractId)
                         .in(
                                 ContractAmendment::getDecision,
@@ -175,6 +176,8 @@ public class ContractAmendmentService {
                 .toUpperCase();
 
         ContractAmendment amendment = new ContractAmendment();
+        amendment.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
+        amendment.setAmendmentType(ContractWorkflowConstants.AMENDMENT_TYPE_AMENDMENT);
         amendment.setOrgId(orgId);
         amendment.setContractId(contractId);
         amendment.setBaseVersionId(baseVersion.getId());
@@ -232,6 +235,7 @@ public class ContractAmendmentService {
         // Create SEAL_STAMP task tied to amendmentId while keeping labor_contract ON_CHAIN
         SignTask sealTask = new SignTask();
         sealTask.setTaskNo(generateTaskNo(contractId, amendment.getId()));
+        sealTask.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
         sealTask.setOrgId(orgId);
         sealTask.setContractId(contractId);
         sealTask.setAmendmentId(amendment.getId());
@@ -395,6 +399,7 @@ public class ContractAmendmentService {
         Long orgId = OrgContext.requireOrgId();
         LambdaQueryWrapper<ContractAmendment> wrapper = new LambdaQueryWrapper<ContractAmendment>()
                 .eq(ContractAmendment::getOrgId, orgId)
+                .eq(ContractAmendment::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                 .orderByDesc(ContractAmendment::getCreatedAt)
                 .last(CommonConstants.LIMIT_MAX_LIST_SQL);
 
@@ -458,6 +463,7 @@ public class ContractAmendmentService {
         amendmentMapper.updateById(amendment);
 
         SignRecord record = new SignRecord();
+        record.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
         record.setOrgId(contract.getOrgId());
         record.setContractId(contract.getId());
         record.setTaskId(confirmTask.getId());
@@ -586,6 +592,7 @@ public class ContractAmendmentService {
             amendmentMapper.updateById(amendment);
 
             SignRecord record = new SignRecord();
+            record.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
             record.setOrgId(contract.getOrgId());
             record.setContractId(contract.getId());
             record.setTaskId(confirmTask.getId());
@@ -640,6 +647,7 @@ public class ContractAmendmentService {
                 new LambdaQueryWrapper<LaborContract>()
                         .eq(LaborContract::getId, contractId)
                         .eq(LaborContract::getOrgId, orgId)
+                        .eq(LaborContract::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
         );
         if (contract == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "Labor contract not found: " + contractId);
@@ -655,6 +663,7 @@ public class ContractAmendmentService {
                 new LambdaQueryWrapper<ContractAmendment>()
                         .eq(ContractAmendment::getId, amendmentId)
                         .eq(ContractAmendment::getOrgId, orgId)
+                        .eq(ContractAmendment::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
         );
         if (amendment == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "Contract amendment not found: " + amendmentId);

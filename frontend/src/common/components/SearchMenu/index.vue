@@ -13,17 +13,33 @@ function handleOpen() {
 <template>
   <div>
     <el-tooltip effect="dark" content="搜索菜单" placement="bottom">
-      <SvgIcon name="search" @click="handleOpen" class="svg-icon" />
+      <button type="button" class="search-trigger" aria-label="搜索菜单" @click="handleOpen">
+        <SvgIcon name="search" class="svg-icon" />
+      </button>
     </el-tooltip>
     <Modal v-model="visible" />
   </div>
 </template>
 
 <style lang="scss" scoped>
+.search-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+
+  &:focus-visible {
+    outline: 2px solid var(--z-brand);
+    outline-offset: 2px;
+  }
+}
+
 .svg-icon {
   font-size: 20px;
-  &:focus {
-    outline: none;
-  }
 }
 </style>

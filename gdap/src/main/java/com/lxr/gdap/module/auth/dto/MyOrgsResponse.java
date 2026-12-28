@@ -16,5 +16,7 @@ public class MyOrgsResponse {
     private List<OrgSummaryDTO> activeOrgs;
     private List<OrgSummaryDTO> historicalOrgs;
     private Long defaultOrgId;
+    private String defaultWorkspaceType;
     private Long resolvedOrgId;
+    private String resolvedWorkspaceType;
 }

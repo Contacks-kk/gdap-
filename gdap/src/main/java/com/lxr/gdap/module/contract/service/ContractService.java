@@ -25,6 +25,7 @@ import com.lxr.gdap.module.contract.dto.ContractDetailResponse;
 import com.lxr.gdap.module.contract.dto.ContractHistoryItem;
 import com.lxr.gdap.module.contract.dto.ContractOriginalSummaryDTO;
 import com.lxr.gdap.module.contract.dto.ContractSignerItem;
+import com.lxr.gdap.module.contract.dto.ContractSignerPairDTO;
 import com.lxr.gdap.module.contract.dto.ContractTimelineResponse;
 import com.lxr.gdap.module.contract.dto.OriginalParticipantDTO;
 import com.lxr.gdap.module.contract.dto.TemplateSnapshotInfo;
@@ -72,6 +73,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -322,6 +324,7 @@ public class ContractService {
             ContractSigner signer = signers.get(i);
             SignTask task = new SignTask();
             task.setTaskNo(generateTaskNo(contract.getId(), signer.getSignOrder()));
+            task.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
             task.setOrgId(orgId);
             task.setContractId(contract.getId());
             task.setSignerId(signer.getId());
@@ -371,6 +374,7 @@ public class ContractService {
                 new LambdaQueryWrapper<SignTask>()
                         .eq(SignTask::getContractId, contractId)
                         .eq(SignTask::getOrgId, orgId)
+                        .eq(SignTask::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
         );
         LocalDateTime now = LocalDateTime.now();
         if (tasks != null) {
@@ -403,6 +407,7 @@ public class ContractService {
         Long orgId = OrgContext.requireOrgId();
         LambdaQueryWrapper<LaborContract> wrapper = new LambdaQueryWrapper<LaborContract>()
                 .eq(LaborContract::getOrgId, orgId)
+                .eq(LaborContract::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                 .orderByDesc(LaborContract::getCreatedAt);
 
         if (!canViewAllContracts()) {
@@ -432,6 +437,7 @@ public class ContractService {
         Long orgId = OrgContext.requireOrgId();
         LambdaQueryWrapper<LaborContract> wrapper = new LambdaQueryWrapper<LaborContract>()
                 .eq(LaborContract::getOrgId, orgId)
+                .eq(LaborContract::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                 .orderByDesc(LaborContract::getCreatedAt);
         applyParticipantScope(wrapper, currentUserId);
 
@@ -474,6 +480,7 @@ public class ContractService {
         ContractTemplate template = templateMapper.selectOne(
                 new LambdaQueryWrapper<ContractTemplate>()
                         .eq(ContractTemplate::getId, templateId)
+                        .eq(ContractTemplate::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractTemplate::getOrgId, orgId)
         );
         if (template == null) {
@@ -483,6 +490,7 @@ public class ContractService {
         List<LaborContract> contracts = contractMapper.selectList(
                 new LambdaQueryWrapper<LaborContract>()
                         .eq(LaborContract::getOrgId, orgId)
+                        .eq(LaborContract::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(LaborContract::getTemplateId, templateId)
                         .orderByDesc(LaborContract::getUpdatedAt)
                         .orderByDesc(LaborContract::getId)
@@ -635,6 +643,7 @@ public class ContractService {
                     .employeeUserId(effectiveUserId)
                     .employeeName(employeeName)
                     .employeeUsername(user != null ? user.getUsername() : null)
+                    .employeeAvatarUrl(resolveAvatarUrl(user))
                     .employeeNo(member != null ? member.getEmployeeNo() : null)
                     .deptName(dept != null ? dept.getDeptName() : null)
                     .status(contract.getStatus())
@@ -650,6 +659,254 @@ public class ContractService {
                     .build());
         }
         return result;
+    }
+
+    /**
+     * Paginate deduplicated signer-template pairs aggregated across all matching contracts in the active organization.
+     */
+    public PageResult<ContractSignerPairDTO> listSignerPairs(
+            String keyword,
+            String status,
+            Long templateId,
+            Long currentUserId,
+            long pageNum,
+            long pageSize
+    ) {
+        Long orgId = OrgContext.requireOrgId();
+        Page<ContractSignerPairDTO> pageSpec = PageParamUtils.buildPage(pageNum, pageSize);
+        long safePageNum = pageSpec.getCurrent();
+        long safePageSize = pageSpec.getSize();
+
+        // Build strictly tenant-scoped query ordered so the first seen contract per pair is latest
+        LambdaQueryWrapper<LaborContract> wrapper = new LambdaQueryWrapper<LaborContract>()
+                .eq(LaborContract::getOrgId, orgId)
+                .eq(LaborContract::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
+                .eq(LaborContract::getDeleted, 0)
+                .orderByDesc(LaborContract::getUpdatedAt)
+                .orderByDesc(LaborContract::getId);
+
+        if (!canViewAllContracts()) {
+            applyParticipantScope(wrapper, currentUserId);
+        }
+        if (templateId != null) {
+            wrapper.eq(LaborContract::getTemplateId, templateId);
+        }
+
+        List<LaborContract> contracts = contractMapper.selectList(wrapper);
+        if (contracts == null || contracts.isEmpty()) {
+            return PageResult.of(safePageNum, safePageSize, 0L, Collections.emptyList());
+        }
+
+        // Collect unique foreign keys for zero-N+1 batch loading
+        Set<Long> contractIds = new HashSet<>();
+        Set<Long> memberIds = new HashSet<>();
+        Set<Long> userIds = new HashSet<>();
+        Set<Long> templateIds = new HashSet<>();
+        for (LaborContract contract : contracts) {
+            contractIds.add(contract.getId());
+            if (contract.getEmployeeMemberId() != null) {
+                memberIds.add(contract.getEmployeeMemberId());
+            }
+            if (contract.getEmployeeUserId() != null) {
+                userIds.add(contract.getEmployeeUserId());
+            }
+            if (contract.getTemplateId() != null) {
+                templateIds.add(contract.getTemplateId());
+            }
+        }
+
+        Map<Long, OrgMember> memberMap = new HashMap<>();
+        Set<Long> deptIds = new HashSet<>();
+        if (!memberIds.isEmpty()) {
+            List<OrgMember> members = orgMemberMapper.selectList(
+                    new LambdaQueryWrapper<OrgMember>()
+                            .eq(OrgMember::getOrgId, orgId)
+                            .in(OrgMember::getId, memberIds)
+            );
+            if (members != null) {
+                for (OrgMember member : members) {
+                    memberMap.put(member.getId(), member);
+                    if (member.getDeptId() != null) {
+                        deptIds.add(member.getDeptId());
+                    }
+                    if (member.getUserId() != null) {
+                        userIds.add(member.getUserId());
+                    }
+                }
+            }
+        }
+
+        Map<Long, SysUser> userMap = new HashMap<>();
+        if (!userIds.isEmpty()) {
+            List<SysUser> users = userMapper.selectBatchIds(userIds);
+            if (users != null) {
+                for (SysUser user : users) {
+                    userMap.put(user.getId(), user);
+                }
+            }
+        }
+
+        Map<Long, SysDepartment> deptMap = new HashMap<>();
+        if (!deptIds.isEmpty()) {
+            List<SysDepartment> departments = departmentMapper.selectList(
+                    new LambdaQueryWrapper<SysDepartment>()
+                            .eq(SysDepartment::getOrgId, orgId)
+                            .in(SysDepartment::getId, deptIds)
+            );
+            if (departments != null) {
+                for (SysDepartment department : departments) {
+                    deptMap.put(department.getId(), department);
+                }
+            }
+        }
+
+        Map<Long, ContractTemplate> templateMap = new HashMap<>();
+        if (!templateIds.isEmpty()) {
+            List<ContractTemplate> templates = templateMapper.selectList(
+                    new LambdaQueryWrapper<ContractTemplate>()
+                            .eq(ContractTemplate::getOrgId, orgId)
+                            .eq(ContractTemplate::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
+                            .in(ContractTemplate::getId, templateIds)
+            );
+            if (templates != null) {
+                for (ContractTemplate template : templates) {
+                    templateMap.put(template.getId(), template);
+                }
+            }
+        }
+
+        // Batch count amendments per contract
+        Map<Long, Long> amendmentCounts = new HashMap<>();
+        List<ContractAmendment> amendments = amendmentMapper.selectList(
+                new LambdaQueryWrapper<ContractAmendment>()
+                        .eq(ContractAmendment::getOrgId, orgId)
+                        .in(ContractAmendment::getContractId, contractIds)
+        );
+        if (amendments != null) {
+            for (ContractAmendment amendment : amendments) {
+                amendmentCounts.merge(amendment.getContractId(), 1L, Long::sum);
+            }
+        }
+
+        // Batch load pending sign tasks ordered so active action task is selected consistently
+        Map<Long, SignTask> pendingTaskMap = new HashMap<>();
+        List<SignTask> pendingTasks = signTaskMapper.selectList(
+                new LambdaQueryWrapper<SignTask>()
+                        .eq(SignTask::getOrgId, orgId)
+                        .in(SignTask::getContractId, contractIds)
+                        .eq(SignTask::getTaskStatus, ContractWorkflowConstants.TASK_STATUS_PENDING)
+                        .orderByAsc(SignTask::getSignOrder)
+                        .orderByDesc(SignTask::getId)
+        );
+        if (pendingTasks != null) {
+            for (SignTask task : pendingTasks) {
+                pendingTaskMap.putIfAbsent(task.getContractId(), task);
+            }
+        }
+
+        // Fallback employee display names from contract_signer for unclaimed invite contracts
+        Set<Long> missingNameContractIds = new HashSet<>();
+        for (LaborContract contract : contracts) {
+            Long effectiveUserId = resolveParticipantUserId(contract, memberMap);
+            SysUser user = effectiveUserId != null ? userMap.get(effectiveUserId) : null;
+            if (user == null || !StringUtils.hasText(user.getRealName())) {
+                missingNameContractIds.add(contract.getId());
+            }
+        }
+        Map<Long, String> fallbackSignerNames = new HashMap<>();
+        if (!missingNameContractIds.isEmpty()) {
+            List<ContractSigner> employeeSigners = signerMapper.selectList(
+                    new LambdaQueryWrapper<ContractSigner>()
+                            .in(ContractSigner::getContractId, missingNameContractIds)
+                            .eq(ContractSigner::getSignerRole, ContractWorkflowConstants.SIGNER_ROLE_EMPLOYEE)
+                            .orderByAsc(ContractSigner::getSignOrder)
+            );
+            if (employeeSigners != null) {
+                for (ContractSigner signer : employeeSigners) {
+                    if (StringUtils.hasText(signer.getSignerName())) {
+                        fallbackSignerNames.putIfAbsent(signer.getContractId(), signer.getSignerName());
+                    }
+                }
+            }
+        }
+
+        // Deduplicate contracts into one bucket per (employeeKey, templateKey) preserving latest-first order
+        Map<String, SignerPairAccumulator> pairBuckets = new LinkedHashMap<>();
+        for (LaborContract contract : contracts) {
+            OrgMember member = contract.getEmployeeMemberId() != null
+                    ? memberMap.get(contract.getEmployeeMemberId())
+                    : null;
+            Long effectiveUserId = resolveParticipantUserId(contract, memberMap);
+            String employeeKey = effectiveUserId != null
+                    ? "u:" + effectiveUserId
+                    : (contract.getEmployeeMemberId() != null
+                    ? "m:" + contract.getEmployeeMemberId()
+                    : "c:" + contract.getId());
+            String templateKey = contract.getTemplateId() != null
+                    ? "t:" + contract.getTemplateId()
+                    : "c:" + contract.getId();
+            String pairKey = employeeKey + "|" + templateKey;
+
+            SignerPairAccumulator bucket = pairBuckets.get(pairKey);
+            if (bucket == null) {
+                SysUser user = effectiveUserId != null ? userMap.get(effectiveUserId) : null;
+                SysDepartment dept = (member != null && member.getDeptId() != null)
+                        ? deptMap.get(member.getDeptId())
+                        : null;
+                ContractTemplate template = contract.getTemplateId() != null
+                        ? templateMap.get(contract.getTemplateId())
+                        : null;
+                String employeeName = resolveEmployeeDisplayName(user, fallbackSignerNames.get(contract.getId()));
+
+                bucket = new SignerPairAccumulator(
+                        contract,
+                        template,
+                        member,
+                        effectiveUserId,
+                        employeeName,
+                        user != null ? user.getUsername() : null,
+                        resolveAvatarUrl(user),
+                        dept != null ? dept.getDeptName() : null
+                );
+                pairBuckets.put(pairKey, bucket);
+            }
+
+            bucket.contractCount++;
+            bucket.amendmentCount += amendmentCounts.getOrDefault(contract.getId(), 0L);
+
+            SignTask contractPendingTask = pendingTaskMap.get(contract.getId());
+            if (bucket.pendingTask == null && contractPendingTask != null) {
+                bucket.pendingTask = contractPendingTask;
+            }
+        }
+
+        // Filter deduplicated signer-template pairs by status and keyword
+        String normalizedStatus = StringUtils.hasText(status) ? status.trim() : null;
+        String lowercaseKeyword = StringUtils.hasText(keyword) ? keyword.trim().toLowerCase() : null;
+        List<ContractSignerPairDTO> filtered = new ArrayList<>(pairBuckets.size());
+        for (SignerPairAccumulator bucket : pairBuckets.values()) {
+            ContractSignerPairDTO dto = bucket.toDTO();
+            if (!matchesSignerPairStatus(dto, normalizedStatus)) {
+                continue;
+            }
+            if (!matchesSignerPairKeyword(dto, lowercaseKeyword)) {
+                continue;
+            }
+            filtered.add(dto);
+        }
+
+        // Paginate filtered pairs cleanly in memory with overflow protection
+        long total = filtered.size();
+        if (safePageNum - 1L > Long.MAX_VALUE / safePageSize) {
+            return PageResult.of(safePageNum, safePageSize, total, Collections.emptyList());
+        }
+        long startIndex = (safePageNum - 1L) * safePageSize;
+        if (startIndex >= total) {
+            return PageResult.of(safePageNum, safePageSize, total, Collections.emptyList());
+        }
+        int fromIndex = (int) startIndex;
+        int toIndex = (int) Math.min(total, startIndex + safePageSize);
+        return PageResult.of(safePageNum, safePageSize, total, new ArrayList<>(filtered.subList(fromIndex, toIndex)));
     }
 
     /**
@@ -736,6 +993,7 @@ public class ContractService {
                 new LambdaQueryWrapper<LaborContract>()
                         .eq(LaborContract::getId, contractId)
                         .eq(LaborContract::getOrgId, orgId)
+                        .eq(LaborContract::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
         );
         if (contract == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "Labor contract not found: " + contractId);
@@ -795,6 +1053,7 @@ public class ContractService {
         ContractTemplateVersion version = templateVersionMapper.selectOne(
                 new LambdaQueryWrapper<ContractTemplateVersion>()
                         .eq(ContractTemplateVersion::getId, templateVersionId)
+                        .eq(ContractTemplateVersion::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractTemplateVersion::getOrgId, orgId)
         );
         if (version == null) {
@@ -817,6 +1076,7 @@ public class ContractService {
         OrgSeal seal = orgSealMapper.selectOne(
                 new LambdaQueryWrapper<OrgSeal>()
                         .eq(OrgSeal::getId, sealId)
+                        .eq(OrgSeal::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(OrgSeal::getOrgId, orgId)
         );
         if (seal == null || !Objects.equals(CommonConstants.STATUS_ENABLED, seal.getStatus())) {
@@ -852,6 +1112,7 @@ public class ContractService {
                 .orElse(null);
 
         LaborContract contract = new LaborContract();
+        contract.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
         contract.setOrgId(orgId);
         contract.setContractNo(contractNo);
         contract.setTitle(title.trim());
@@ -1054,6 +1315,7 @@ public class ContractService {
         OrgSeal seal = orgSealMapper.selectOne(
                 new LambdaQueryWrapper<OrgSeal>()
                         .eq(OrgSeal::getId, employerSigner.getSealId())
+                        .eq(OrgSeal::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(OrgSeal::getOrgId, orgId)
         );
         if (seal == null || seal.getCustodianMemberId() == null) {
@@ -1102,6 +1364,7 @@ public class ContractService {
     private List<ContractOriginalSummaryDTO> buildManagerOriginals(Long orgId, String trimmedKeyword) {
         List<ContractTemplate> templates = templateMapper.selectList(
                 new LambdaQueryWrapper<ContractTemplate>()
+                        .eq(ContractTemplate::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractTemplate::getOrgId, orgId)
                         .orderByDesc(ContractTemplate::getUpdatedAt)
                         .orderByDesc(ContractTemplate::getId)
@@ -1128,6 +1391,7 @@ public class ContractService {
         // Batch load template versions to derive latest and published pointers
         List<ContractTemplateVersion> versions = templateVersionMapper.selectList(
                 new LambdaQueryWrapper<ContractTemplateVersion>()
+                        .eq(ContractTemplateVersion::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractTemplateVersion::getOrgId, orgId)
                         .in(ContractTemplateVersion::getTemplateId, templateIds)
                         .orderByDesc(ContractTemplateVersion::getVersionNo)
@@ -1148,6 +1412,7 @@ public class ContractService {
         List<LaborContract> contracts = contractMapper.selectList(
                 new LambdaQueryWrapper<LaborContract>()
                         .eq(LaborContract::getOrgId, orgId)
+                        .eq(LaborContract::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .in(LaborContract::getTemplateId, templateIds)
         );
         Map<Long, List<LaborContract>> contractsByTemplate = new HashMap<>();
@@ -1170,6 +1435,7 @@ public class ContractService {
             List<ContractAmendment> pendingAmendments = amendmentMapper.selectList(
                     new LambdaQueryWrapper<ContractAmendment>()
                             .eq(ContractAmendment::getOrgId, orgId)
+                            .eq(ContractAmendment::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                             .in(ContractAmendment::getContractId, contractIds)
                             .in(
                                     ContractAmendment::getDecision,
@@ -1275,6 +1541,7 @@ public class ContractService {
     ) {
         LambdaQueryWrapper<LaborContract> wrapper = new LambdaQueryWrapper<LaborContract>()
                 .eq(LaborContract::getOrgId, orgId)
+                .eq(LaborContract::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                 .isNotNull(LaborContract::getTemplateId)
                 .orderByDesc(LaborContract::getUpdatedAt)
                 .orderByDesc(LaborContract::getId);
@@ -1297,6 +1564,7 @@ public class ContractService {
 
         List<ContractTemplate> templates = templateMapper.selectList(
                 new LambdaQueryWrapper<ContractTemplate>()
+                        .eq(ContractTemplate::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractTemplate::getOrgId, orgId)
                         .in(ContractTemplate::getId, templateIds)
         );
@@ -1307,6 +1575,7 @@ public class ContractService {
         // Batch load only published versions so unpublished draft templates never leak to employees
         List<ContractTemplateVersion> publishedVersions = templateVersionMapper.selectList(
                 new LambdaQueryWrapper<ContractTemplateVersion>()
+                        .eq(ContractTemplateVersion::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractTemplateVersion::getOrgId, orgId)
                         .in(ContractTemplateVersion::getTemplateId, templateIds)
                         .eq(ContractTemplateVersion::getPublishStatus, ContractWorkflowConstants.TEMPLATE_PUBLISH_PUBLISHED)
@@ -1325,6 +1594,7 @@ public class ContractService {
         List<SignTask> pendingTasks = signTaskMapper.selectList(
                 new LambdaQueryWrapper<SignTask>()
                         .eq(SignTask::getOrgId, orgId)
+                        .eq(SignTask::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .in(SignTask::getContractId, myContractIds)
                         .eq(SignTask::getAssigneeUserId, currentUserId)
                         .eq(SignTask::getTaskStatus, ContractWorkflowConstants.TASK_STATUS_PENDING)
@@ -1343,6 +1613,7 @@ public class ContractService {
         List<ContractAmendment> amendments = amendmentMapper.selectList(
                 new LambdaQueryWrapper<ContractAmendment>()
                         .eq(ContractAmendment::getOrgId, orgId)
+                        .eq(ContractAmendment::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .in(ContractAmendment::getContractId, myContractIds)
         );
         if (amendments != null) {
@@ -1437,6 +1708,134 @@ public class ContractService {
         }
         OrgMember member = memberMap.get(contract.getEmployeeMemberId());
         return member != null ? member.getUserId() : null;
+    }
+
+    /**
+     * Resolve public avatar URL safely when user and avatar object key are present.
+     */
+    private String resolveAvatarUrl(SysUser user) {
+        if (user == null || !StringUtils.hasText(user.getAvatarObjectKey())) {
+            return null;
+        }
+        return storageService.resolvePublicUrl(user.getAvatarObjectKey());
+    }
+
+    /**
+     * Resolve employee display name preferring real name, signer fallback, then username.
+     */
+    private String resolveEmployeeDisplayName(SysUser user, String fallbackSignerName) {
+        if (user != null && StringUtils.hasText(user.getRealName())) {
+            return user.getRealName();
+        }
+        if (StringUtils.hasText(fallbackSignerName)) {
+            return fallbackSignerName;
+        }
+        if (user != null) {
+            return user.getUsername();
+        }
+        return null;
+    }
+
+    /**
+     * Check whether a signer-template pair matches an optional case-insensitive exact status filter.
+     */
+    private boolean matchesSignerPairStatus(ContractSignerPairDTO dto, String normalizedStatus) {
+        if (normalizedStatus == null) {
+            return true;
+        }
+        if (!StringUtils.hasText(dto.getStatus())) {
+            return false;
+        }
+        return dto.getStatus().equalsIgnoreCase(normalizedStatus);
+    }
+
+    /**
+     * Check whether a signer-template pair matches an optional lowercase keyword substring filter.
+     */
+    private boolean matchesSignerPairKeyword(ContractSignerPairDTO dto, String lowercaseKeyword) {
+        if (lowercaseKeyword == null) {
+            return true;
+        }
+        return containsIgnoreCase(dto.getEmployeeName(), lowercaseKeyword)
+                || containsIgnoreCase(dto.getEmployeeUsername(), lowercaseKeyword)
+                || containsIgnoreCase(dto.getEmployeeNo(), lowercaseKeyword)
+                || containsIgnoreCase(dto.getDeptName(), lowercaseKeyword)
+                || containsIgnoreCase(dto.getTemplateName(), lowercaseKeyword)
+                || containsIgnoreCase(dto.getTemplateCode(), lowercaseKeyword)
+                || containsIgnoreCase(dto.getContractNo(), lowercaseKeyword)
+                || containsIgnoreCase(dto.getTitle(), lowercaseKeyword);
+    }
+
+    /**
+     * Mutable bucket aggregating contract counts, amendment counts, and preferred pending task per pair.
+     */
+    private static final class SignerPairAccumulator {
+
+        private final LaborContract latestContract;
+        private final ContractTemplate template;
+        private final OrgMember member;
+        private final Long employeeUserId;
+        private final String employeeName;
+        private final String employeeUsername;
+        private final String employeeAvatarUrl;
+        private final String deptName;
+        private long contractCount;
+        private long amendmentCount;
+        private SignTask pendingTask;
+
+        private SignerPairAccumulator(
+                LaborContract latestContract,
+                ContractTemplate template,
+                OrgMember member,
+                Long employeeUserId,
+                String employeeName,
+                String employeeUsername,
+                String employeeAvatarUrl,
+                String deptName
+        ) {
+            this.latestContract    = latestContract;
+            this.template          = template;
+            this.member            = member;
+            this.employeeUserId    = employeeUserId;
+            this.employeeName      = employeeName;
+            this.employeeUsername  = employeeUsername;
+            this.employeeAvatarUrl = employeeAvatarUrl;
+            this.deptName          = deptName;
+        }
+
+        /**
+         * Materialize the accumulated signer-template bucket into a response DTO.
+         */
+        private ContractSignerPairDTO toDTO() {
+            return ContractSignerPairDTO.builder()
+                    .contractId(latestContract.getId())
+                    .contractNo(latestContract.getContractNo())
+                    .title(latestContract.getTitle())
+                    .contractType(latestContract.getContractType())
+                    .templateId(latestContract.getTemplateId())
+                    .templateName(template != null ? template.getTemplateName() : null)
+                    .templateCode(template != null ? template.getTemplateCode() : null)
+                    .category(template != null ? template.getCategory() : null)
+                    .employeeMemberId(latestContract.getEmployeeMemberId())
+                    .employeeUserId(employeeUserId)
+                    .employeeName(employeeName)
+                    .employeeUsername(employeeUsername)
+                    .employeeAvatarUrl(employeeAvatarUrl)
+                    .employeeNo(member != null ? member.getEmployeeNo() : null)
+                    .deptName(deptName)
+                    .status(latestContract.getStatus())
+                    .chainStatus(latestContract.getChainStatus())
+                    .currentVersionNo(latestContract.getCurrentVersionNo())
+                    .finalFileHash(latestContract.getFinalFileHash())
+                    .amendmentCount(amendmentCount)
+                    .contractCount(contractCount)
+                    .iterationCount(contractCount + amendmentCount)
+                    .pendingTaskId(pendingTask != null ? pendingTask.getId() : null)
+                    .pendingTaskType(pendingTask != null ? pendingTask.getTaskType() : null)
+                    .updatedAt(latestContract.getUpdatedAt())
+                    .createdAt(latestContract.getCreatedAt())
+                    .build();
+        }
     }
 
     /**
@@ -1573,6 +1972,7 @@ public class ContractService {
                 new LambdaQueryWrapper<ContractAmendment>()
                         .eq(ContractAmendment::getContractId, contractId)
                         .eq(ContractAmendment::getOrgId, orgId)
+                        .eq(ContractAmendment::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .orderByAsc(ContractAmendment::getCreatedAt)
         );
         return amendments != null ? amendments : Collections.emptyList();
@@ -1586,6 +1986,7 @@ public class ContractService {
                 new LambdaQueryWrapper<SignTask>()
                         .eq(SignTask::getContractId, contractId)
                         .eq(SignTask::getOrgId, orgId)
+                        .eq(SignTask::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .orderByAsc(SignTask::getCreatedAt)
                         .orderByAsc(SignTask::getSignOrder)
         );

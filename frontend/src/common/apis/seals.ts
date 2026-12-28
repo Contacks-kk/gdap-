@@ -4,6 +4,7 @@ import { request } from "@/http/axios"
 export interface CreateSealPayload {
   sealName: string
   sealType?: string
+  sourceType?: "UPLOAD" | "HANDWRITTEN"
   sealNo?: string
   imageBase64?: string
   sealImagePath?: string

@@ -19,8 +19,9 @@ const scrollbarHeight = ref<number>(0)
 function itemStyle(item: RouteRecordRaw) {
   const flag = item.name === modelValue.value
   return {
-    background: flag ? "var(--el-color-primary)" : "",
-    color: flag ? "#ffffff" : ""
+    background: flag ? "var(--z-primary)" : "",
+    borderColor: flag ? "var(--z-primary)" : "",
+    color: flag ? "var(--z-primary-fg)" : ""
   }
 }
 
@@ -94,8 +95,9 @@ defineExpose({ getScrollTop })
   height: 56px;
   padding: 0 15px;
   margin-bottom: 8px;
-  border: 1px solid var(--el-border-color);
-  border-radius: 4px;
+  border: 1px solid var(--z-border);
+  border-radius: var(--z-radius-sm);
+  color: var(--z-ink);
   cursor: pointer;
   .svg-icon {
     min-width: 1em;

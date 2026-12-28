@@ -18,6 +18,35 @@ const userStore = useUserStore()
 
 const VALID_MEMBER_STATUSES = new Set<MemberStatus>(["ACTIVE", "LEFT", "SUSPENDED", "PENDING_APPROVAL"])
 
+const MEMBER_STATUS_LABELS: Record<string, string> = {
+  ACTIVE: "在职启用",
+  LEFT: "已离职存档",
+  SUSPENDED: "已暂停",
+  PENDING_APPROVAL: "待审批"
+}
+
+const ROLE_CODE_LABELS: Record<string, string> = {
+  ORG_OWNER: "组织所有者",
+  ORG_ADMIN: "组织管理员",
+  HR_MANAGER: "HR 主管",
+  HR_OPERATOR: "HR 经办",
+  LEGAL_REVIEWER: "法务审核",
+  ADMIN_HR: "企业 HR 管理员",
+  EMPLOYEE: "普通员工",
+  VERIFIER: "外部验真用户"
+}
+
+/** 汇总成员角色中文展示名称 */
+function resolveMemberRoleLabels(roleNames?: string[] | null, roleCodes?: string[] | null) {
+  if (roleNames && roleNames.length > 0) {
+    return roleNames
+  }
+  if (roleCodes && roleCodes.length > 0) {
+    return roleCodes.map(code => ROLE_CODE_LABELS[code] || code)
+  }
+  return []
+}
+
 const loading = ref(false)
 const loadError = ref("")
 const keyword = ref("")
@@ -139,11 +168,12 @@ async function handleCreateMember() {
   }
 }
 
-/** 变更成员在职状态（ACTIVE / LEFT / SUSPENDED / PENDING_APPROVAL） */
+/** 变更成员在职状态 */
 async function handleStatusChange(row: OrgMemberItem, status: MemberStatus) {
   try {
     await updateMemberStatusApi(row.id, status)
-    ElMessage.success(status === "ACTIVE" ? "成员已设为在职 / 审批通过" : `成员状态已更新为 ${status}`)
+    const statusLabel = MEMBER_STATUS_LABELS[status] || "已更新"
+    ElMessage.success(status === "ACTIVE" ? "成员已设为在职 / 审批通过" : `成员状态已更新为「${statusLabel}」`)
     loadMembers()
   } catch {
     // 拦截器已统一提示
@@ -228,29 +258,37 @@ onMounted(() => {
           组织成员管理
         </h2>
         <p class="page-subtitle">
-          当前组织：{{ userStore.currentOrgName || "-" }}（#{{ userStore.currentOrgId ?? "-" }}）· 支持离职回收（LEFT）与多角色授权
+          当前组织：{{ userStore.currentOrgName || "-" }} · 支持成员审批、离职存档与多角色授权
         </p>
       </div>
+      <el-button
+        v-permission="['org:member:manage', 'org:manage']"
+        type="primary"
+        :icon="Plus"
+        @click="openCreateDialog"
+      >
+        新增成员
+      </el-button>
     </div>
 
-    <el-card shadow="never">
-      <div class="toolbar">
-        <div class="toolbar-left">
+    <el-card shadow="never" class="table-flush-card">
+      <div class="toolbar-top">
+        <div class="toolbar-filters">
           <el-input
             v-model="keyword"
             placeholder="筛选用户名 / 姓名 / 工号 / 手机号"
             clearable
-            style="width: 240px"
+            class="toolbar-input"
             @keyup.enter="loadMembers"
           />
-          <el-select v-model="deptFilter" placeholder="部门筛选" clearable style="width: 170px" @change="loadMembers">
+          <el-select v-model="deptFilter" placeholder="部门筛选" clearable class="toolbar-select" @change="loadMembers">
             <el-option v-for="d in departments" :key="d.id" :label="d.deptName" :value="d.id" />
           </el-select>
-          <el-select v-model="statusFilter" placeholder="成员状态" clearable style="width: 165px" @change="loadMembers">
-            <el-option label="待审批 (PENDING_APPROVAL)" value="PENDING_APPROVAL" />
-            <el-option label="在职启用 (ACTIVE)" value="ACTIVE" />
-            <el-option label="已离职存档 (LEFT)" value="LEFT" />
-            <el-option label="已暂停 (SUSPENDED)" value="SUSPENDED" />
+          <el-select v-model="statusFilter" placeholder="成员状态" clearable class="toolbar-select" @change="loadMembers">
+            <el-option label="待审批" value="PENDING_APPROVAL" />
+            <el-option label="在职启用" value="ACTIVE" />
+            <el-option label="已离职存档" value="LEFT" />
+            <el-option label="已暂停" value="SUSPENDED" />
           </el-select>
           <el-button type="primary" :icon="Search" @click="loadMembers">
             查询
@@ -259,14 +297,6 @@ onMounted(() => {
             刷新
           </el-button>
         </div>
-        <el-button
-          v-permission="['org:member:manage', 'org:manage']"
-          type="primary"
-          :icon="Plus"
-          @click="openCreateDialog"
-        >
-          新增成员
-        </el-button>
       </div>
 
       <el-alert
@@ -274,47 +304,59 @@ onMounted(() => {
         type="warning"
         show-icon
         :closable="false"
-        class="mb-3"
+        class="mx-4 mt-3"
         :title="`暂未拉取到成员数据：${loadError}`"
       />
 
       <el-table v-loading="loading" :data="filteredMembers" stripe empty-text="暂无组织成员数据">
-        <el-table-column prop="id" label="成员ID" width="80" />
-        <el-table-column prop="username" label="用户名" width="130" />
-        <el-table-column prop="realName" label="姓名" width="110" />
-        <el-table-column label="成员角色" min-width="190">
+        <el-table-column prop="id" label="编号" width="68">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.id }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="username" label="用户名" min-width="105" show-overflow-tooltip />
+        <el-table-column prop="realName" label="姓名" width="90" show-overflow-tooltip />
+        <el-table-column label="成员角色" min-width="150">
           <template #default="{ row }">
             <div class="role-wrap">
               <el-tag
-                v-for="rName in (row.roleNames?.length ? row.roleNames : row.roleCodes || [])"
+                v-for="rName in resolveMemberRoleLabels(row.roleNames, row.roleCodes)"
                 :key="rName"
                 size="small"
                 effect="light"
               >
                 {{ rName }}
               </el-tag>
-              <span v-if="!row.roleNames?.length && !row.roleCodes?.length" class="text-muted">未分配</span>
+              <span v-if="resolveMemberRoleLabels(row.roleNames, row.roleCodes).length === 0" class="text-muted">未分配</span>
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="employeeNo" label="工号" width="115" />
-        <el-table-column label="部门" width="130">
+        <el-table-column prop="employeeNo" label="工号" width="98" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.employeeNo || "-" }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="部门" width="110" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.deptName || (row.deptId ? (deptMap.get(row.deptId) || `部门 #${row.deptId}`) : "-") }}
           </template>
         </el-table-column>
-        <el-table-column prop="phone" label="手机号" width="130" />
-        <el-table-column label="成员状态" width="115">
+        <el-table-column prop="phone" label="手机号" width="118">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.phone || "-" }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="104">
           <template #default="{ row }">
             <StatusTag kind="member" :value="getMemberStatus(row as OrgMemberItem)" />
           </template>
         </el-table-column>
-        <el-table-column prop="joinedAt" label="加入时间" width="165">
+        <el-table-column prop="joinedAt" label="加入时间" width="150">
           <template #default="{ row }">
-            {{ row.joinedAt || row.createdAt || "-" }}
+            <span class="tabular-nums">{{ row.joinedAt || row.createdAt || "-" }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="260" fixed="right">
+        <el-table-column label="操作" width="190" fixed="right">
           <template #default="{ row }">
             <el-button
               v-if="getMemberStatus(row as OrgMemberItem) === 'PENDING_APPROVAL'"
@@ -323,7 +365,7 @@ onMounted(() => {
               type="success"
               @click="handleStatusChange(row as OrgMemberItem, 'ACTIVE')"
             >
-              通过审批
+              审批
             </el-button>
             <el-button
               v-permission="['org:role:assign', 'org:manage']"
@@ -340,18 +382,18 @@ onMounted(() => {
               @command="(cmd) => handleStatusChange(row as OrgMemberItem, cmd as MemberStatus)"
             >
               <el-button link type="warning" class="ml-2">
-                变更状态
+                状态
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item command="ACTIVE">
-                    恢复在职 (ACTIVE)
+                    恢复在职
                   </el-dropdown-item>
                   <el-dropdown-item command="SUSPENDED">
-                    暂停权限 (SUSPENDED)
+                    暂停权限
                   </el-dropdown-item>
                   <el-dropdown-item command="LEFT" divided>
-                    办理离职存档 (LEFT)
+                    办理离职存档
                   </el-dropdown-item>
                 </el-dropdown-menu>
               </template>
@@ -379,7 +421,7 @@ onMounted(() => {
         </el-form-item>
         <el-form-item label="分配角色">
           <el-select v-model="form.roleIds" multiple placeholder="选择组织角色" class="w-full">
-            <el-option v-for="r in roles" :key="r.id" :label="`${r.roleName} (${r.roleCode})`" :value="r.id" />
+            <el-option v-for="r in roles" :key="r.id" :label="r.roleName" :value="r.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="所属部门">
@@ -413,7 +455,7 @@ onMounted(() => {
       </div>
       <el-checkbox-group v-model="editingRoleIds" class="role-checkbox-list">
         <el-checkbox v-for="r in roles" :key="r.id" :value="r.id" border>
-          {{ r.roleName }} ({{ r.roleCode }})
+          {{ r.roleName }}
         </el-checkbox>
       </el-checkbox-group>
       <template #footer>
@@ -429,41 +471,6 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.page-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.toolbar-left {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
 .role-wrap {
   display: flex;
   flex-wrap: wrap;
@@ -478,6 +485,6 @@ onMounted(() => {
 
 .text-muted {
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--z-ink-muted);
 }
 </style>

@@ -111,19 +111,19 @@ const tagMeta = computed<{ label: string; type: TagType }>(() => {
   if (props.kind === "verify") {
     const map: Record<string, { label: string; type: TagType }> = {
       MATCHED: {
-        label: "MATCHED · 真实有效",
+        label: "真实有效",
         type: "success"
       },
       TAMPERED: {
-        label: "TAMPERED · 疑似篡改",
+        label: "疑似篡改",
         type: "danger"
       },
       CHAIN_MISMATCH: {
-        label: "CHAIN_MISMATCH · 链库不一致",
+        label: "链库不一致",
         type: "danger"
       },
       NOT_FOUND: {
-        label: "NOT_FOUND · 未匹配存证",
+        label: "未匹配存证",
         type: "info"
       }
     }
@@ -331,10 +331,15 @@ const tagMeta = computed<{ label: string; type: TagType }>(() => {
 </template>
 
 <style lang="scss" scoped>
+.status-tag {
+  white-space: nowrap;
+}
+
 .status-tag-inner {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
 }
 
 .status-dot {

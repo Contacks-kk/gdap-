@@ -73,6 +73,7 @@ public class DashboardService {
                 new LambdaQueryWrapper<LaborContract>()
                         .select(LaborContract::getStatus)
                         .eq(LaborContract::getOrgId, orgId)
+                        .eq(LaborContract::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
         );
         List<LaborContract> safeContracts = contracts != null ? contracts : Collections.emptyList();
         Map<String, Long> statusBreakdown = LinkedHashMap.newLinkedHashMap(STATUS_MAP_CAPACITY);

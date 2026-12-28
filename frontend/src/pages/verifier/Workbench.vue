@@ -82,7 +82,7 @@ async function handleRunVerify() {
   const trimmedContractNo = contractNoInput.value.trim()
   const trimmedContractId = contractIdInput.value.trim()
   if (trimmedContractId.length > 0 && !/^[1-9]\d*$/.test(trimmedContractId)) {
-    ElMessage.warning("合同 ID 必须为正整数，留空时将按合同编号或文件哈希检索")
+    ElMessage.warning("合同内部编号必须为正整数，留空时将按合同编号或文件哈希检索")
     return
   }
 
@@ -105,13 +105,13 @@ async function handleRunVerify() {
     verifyResult.value = res.data || null
 
     if (verifyResult.value?.verifyResult === "MATCHED") {
-      ElMessage.success("验真通过：文件与链上存证完全一致 (MATCHED)")
+      ElMessage.success("验真通过：文件与链上存证完全一致")
     } else if (verifyResult.value?.verifyResult === "TAMPERED") {
-      ElMessage.error("验真告警：文件哈希与链上存证不匹配，疑似被篡改 (TAMPERED)")
+      ElMessage.error("验真告警：文件哈希与链上存证不匹配，疑似被篡改")
     } else if (verifyResult.value?.verifyResult === "CHAIN_MISMATCH") {
-      ElMessage.error("验真告警：数据库存证与实时链上状态不一致 (CHAIN_MISMATCH)")
+      ElMessage.error("验真告警：数据库存证与实时链上状态不一致")
     } else {
-      ElMessage.info("未在存证记录中检索到对应文件哈希 (NOT_FOUND)")
+      ElMessage.info("未在存证记录中检索到对应文件哈希")
     }
   } catch (error) {
     verifyResult.value = null
@@ -176,7 +176,7 @@ function formatFileSize(bytes?: number) {
             </div>
             <template #tip>
               <div class="el-upload__tip">
-                文件将上传至 POST /api/verify/file 计算 uploadedFileHash 并与 FISCO BCOS / 存证库中的 chainFileHash 比对
+                文件将上传至服务端计算 SHA-256 摘要，并与联盟链及存证库中的权威摘要实时比对
               </div>
             </template>
           </el-upload>
@@ -197,19 +197,19 @@ function formatFileSize(bytes?: number) {
             </div>
             <div class="preview-hash-box">
               <div class="hash-label">
-                浏览器本地预计算 SHA-256：
+                浏览器本地预计算摘要（SHA-256）：
               </div>
-              <div class="mono-text">
-                {{ hashing ? "正在计算文件摘要..." : (browserPreviewHash || "浏览器环境不支持 WebCrypto 预计算") }}
+              <div class="mono-text hash-wrap">
+                {{ hashing ? "正在计算文件摘要..." : (browserPreviewHash || "浏览器环境不支持本地预计算") }}
               </div>
             </div>
           </div>
 
           <el-form label-position="top" class="mt-4" @submit.prevent>
-            <el-form-item label="合同编号（选填，用于按业务编号精确反查篡改目标）">
+            <el-form-item label="合同编号（选填，用于精确反查篡改目标）">
               <el-input
                 v-model="contractNoInput"
-                placeholder="例如：LC-20260401-0001（留空时后端按上传文件 SHA-256 全局检索）"
+                placeholder="例如：LC-20260401-0001（留空时按文件摘要全局检索）"
                 clearable
                 @keyup.enter="handleRunVerify"
               />
@@ -219,16 +219,16 @@ function formatFileSize(bytes?: number) {
               <el-collapse-item name="contractId">
                 <template #title>
                   <div class="advanced-title-row">
-                    <span class="advanced-title">高级定位：目标合同 ID（数字，选填）</span>
+                    <span class="advanced-title">高级定位：合同内部编号（选填）</span>
                     <el-tag v-if="contractIdInput.trim()" size="small" type="info" effect="plain">
-                      ID: {{ contractIdInput.trim() }}
+                      #{{ contractIdInput.trim() }}
                     </el-tag>
                   </div>
                 </template>
-                <el-form-item label="目标合同 ID（数字，仅兼容按数据库主键精确比对时填写）" class="mb-0">
+                <el-form-item label="合同内部编号（仅在需要按数字序号精确比对时填写）" class="mb-0">
                   <el-input
                     v-model="contractIdInput"
-                    placeholder="例如：1（若仅填写上方合同编号，此处请留空）"
+                    placeholder="例如：1（若已填写上方合同编号，此处请留空）"
                     clearable
                     @keyup.enter="handleRunVerify"
                   />
@@ -290,20 +290,20 @@ function formatFileSize(bytes?: number) {
               <div class="verdict-body">
                 <div class="verdict-title">
                   <template v-if="verifyResult.verifyResult === 'MATCHED'">
-                    MATCHED · 文件真实有效，未被篡改
+                    文件真实有效，未被篡改
                   </template>
                   <template v-else-if="verifyResult.verifyResult === 'TAMPERED'">
-                    TAMPERED · 文件疑似被篡改，哈希不一致
+                    文件疑似被篡改，哈希不一致
                   </template>
                   <template v-else-if="verifyResult.verifyResult === 'CHAIN_MISMATCH'">
-                    CHAIN_MISMATCH · 链上状态与数据库存证存在偏差
+                    链上状态与数据库存证存在偏差
                   </template>
                   <template v-else>
-                    NOT_FOUND · 未检索到匹配的链上存证记录
+                    未检索到匹配的链上存证记录
                   </template>
                 </div>
                 <div class="verdict-desc">
-                  {{ verifyResult.detailMessage || "已完成文件 SHA-256 校验" }}
+                  {{ verifyResult.detailMessage || "已完成文件 SHA-256 摘要校验" }}
                 </div>
               </div>
               <StatusTag kind="verify" :value="verifyResult.verifyResult" />
@@ -315,85 +315,98 @@ function formatFileSize(bytes?: number) {
               show-icon
               :closable="false"
               class="mb-4"
-              title="请注意：当前验真通道为 LOCAL 本地仿真模式（非真实 FISCO BCOS 链节点）"
+              title="请注意：当前验真通道为本地仿真存证模式，并非真实联盟链节点"
             />
 
             <div class="hash-compare-grid">
               <div class="hash-box">
                 <div class="hash-box-head">
-                  <span>上传文件哈希 (uploadedFileHash)</span>
+                  <span>上传文件哈希</span>
                   <el-button
                     v-if="verifyResult.uploadedFileHash"
                     link
                     type="primary"
                     size="small"
-                    @click="copyToClipboard(verifyResult.uploadedFileHash, 'uploadedFileHash')"
+                    @click="copyToClipboard(verifyResult.uploadedFileHash, '上传文件哈希')"
                   >
                     复制
                   </el-button>
                 </div>
-                <div class="hash-box-val mono-text">
+                <div
+                  class="hash-chip hash-chip--wrap"
+                  @click="verifyResult.uploadedFileHash && copyToClipboard(verifyResult.uploadedFileHash, '上传文件哈希')"
+                >
                   {{ verifyResult.uploadedFileHash || "-" }}
                 </div>
               </div>
 
               <div class="hash-box" :class="hashEqual ? 'hash-box--ok' : 'hash-box--diff'">
                 <div class="hash-box-head">
-                  <span>链上 / 权威存证哈希 (chainFileHash)</span>
+                  <span>链上权威哈希</span>
                   <el-button
                     v-if="authoritativeCompareHash"
                     link
                     type="primary"
                     size="small"
-                    @click="copyToClipboard(authoritativeCompareHash, 'chainFileHash')"
+                    @click="copyToClipboard(authoritativeCompareHash, '链上权威哈希')"
                   >
                     复制
                   </el-button>
                 </div>
-                <div class="hash-box-val mono-text">
+                <div
+                  class="hash-chip hash-chip--wrap"
+                  @click="authoritativeCompareHash && copyToClipboard(authoritativeCompareHash, '链上权威哈希')"
+                >
                   {{ authoritativeCompareHash || "未查到链上哈希" }}
                 </div>
               </div>
             </div>
 
             <el-descriptions :column="2" border class="mt-4">
-              <el-descriptions-item label="存证模式 (chainMode)">
+              <el-descriptions-item label="存证模式">
                 <ChainModeBadge :mode="verifyResult.chainMode" />
               </el-descriptions-item>
-              <el-descriptions-item label="区块高度 (blockNumber)">
-                <span class="mono-text">{{ verifyResult.blockNumber ?? "-" }}</span>
+              <el-descriptions-item label="区块高度">
+                <span class="mono-text tabular-nums">{{ verifyResult.blockNumber ?? "-" }}</span>
               </el-descriptions-item>
-              <el-descriptions-item label="交易哈希 (txHash)" :span="2">
+              <el-descriptions-item label="交易哈希" :span="2">
                 <div class="tx-row">
-                  <span class="mono-text">{{ verifyResult.txHash || "-" }}</span>
+                  <span
+                    v-if="verifyResult.txHash"
+                    class="hash-chip hash-chip--wrap"
+                    @click="copyToClipboard(verifyResult.txHash, '交易哈希')"
+                  >
+                    {{ verifyResult.txHash }}
+                  </span>
+                  <span v-else>-</span>
                   <el-button
                     v-if="verifyResult.txHash"
                     link
                     type="primary"
                     size="small"
-                    @click="copyToClipboard(verifyResult.txHash, 'txHash')"
+                    @click="copyToClipboard(verifyResult.txHash, '交易哈希')"
                   >
                     复制
                   </el-button>
                 </div>
               </el-descriptions-item>
-              <el-descriptions-item label="关联合同编号 / ID">
-                {{ verifyResult.contractNo || "-" }} (ID: {{ verifyResult.contractId ?? "-" }})
+              <el-descriptions-item label="关联合同">
+                <span class="tabular-nums">{{ verifyResult.contractNo || "-" }}（#{{ verifyResult.contractId ?? "-" }}）</span>
               </el-descriptions-item>
-              <el-descriptions-item label="验真记录 ID">
-                #{{ verifyResult.verifyRecordId }}
+              <el-descriptions-item label="验真记录编号">
+                <span class="tabular-nums">#{{ verifyResult.verifyRecordId }}</span>
               </el-descriptions-item>
-              <el-descriptions-item label="纯校验耗时 (pureVerifyMs)">
-                {{ verifyResult.pureVerifyMs !== undefined && verifyResult.pureVerifyMs !== null ? `${verifyResult.pureVerifyMs} ms` : "-" }}
+              <el-descriptions-item label="链上校验耗时">
+                <span class="tabular-nums">{{ verifyResult.pureVerifyMs !== undefined && verifyResult.pureVerifyMs !== null ? `${verifyResult.pureVerifyMs} ms` : "-" }}</span>
               </el-descriptions-item>
-              <el-descriptions-item label="接口总耗时 (totalApiMs)">
-                {{ verifyResult.totalApiMs !== undefined && verifyResult.totalApiMs !== null ? `${verifyResult.totalApiMs} ms` : "-" }}
+              <el-descriptions-item label="接口总耗时">
+                <span class="tabular-nums">{{ verifyResult.totalApiMs !== undefined && verifyResult.totalApiMs !== null ? `${verifyResult.totalApiMs} ms` : "-" }}</span>
               </el-descriptions-item>
               <el-descriptions-item label="上传文件名">
                 {{ verifyResult.uploadedFileName || "-" }}
               </el-descriptions-item>
               <el-descriptions-item label="本次验真时间">
-                {{ verifyResult.verifiedAt || "-" }}
+                <span class="tabular-nums">{{ verifyResult.verifiedAt || "-" }}</span>
               </el-descriptions-item>
             </el-descriptions>
           </template>
@@ -406,30 +419,10 @@ function formatFileSize(bytes?: number) {
 </template>
 
 <style lang="scss" scoped>
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.page-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-}
-
 .card-title {
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
+  color: var(--z-ink);
 }
 
 .result-header {
@@ -482,8 +475,8 @@ function formatFileSize(bytes?: number) {
 }
 
 .advanced-collapse {
-  border-top: 1px solid var(--el-border-color-lighter);
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  border-top: 1px solid var(--z-border);
+  border-bottom: 1px solid var(--z-border);
 }
 
 .advanced-title-row {
@@ -494,7 +487,7 @@ function formatFileSize(bytes?: number) {
 
 .advanced-title {
   font-size: 13px;
-  color: var(--el-text-color-secondary);
+  color: var(--z-ink-muted);
 }
 
 .verdict-banner {
@@ -553,9 +546,9 @@ function formatFileSize(bytes?: number) {
 
 .hash-box {
   padding: 12px;
-  border-radius: 8px;
-  border: 1px solid var(--el-border-color);
-  background-color: var(--el-fill-color-lighter);
+  border-radius: var(--z-radius);
+  border: 1px solid var(--z-border);
+  background-color: var(--z-muted);
 
   &--ok {
     border-color: var(--z-success-border);
@@ -573,13 +566,20 @@ function formatFileSize(bytes?: number) {
     justify-content: space-between;
     font-size: 12px;
     font-weight: 600;
-    color: var(--el-text-color-secondary);
+    color: var(--z-ink-secondary);
     margin-bottom: 6px;
   }
+}
 
-  &-val {
-    color: var(--el-text-color-primary);
-  }
+.hash-chip--wrap {
+  display: inline-block;
+  white-space: normal;
+  word-break: break-all;
+  cursor: pointer;
+}
+
+.hash-wrap {
+  word-break: break-all;
 }
 
 .tx-row {
@@ -587,11 +587,5 @@ function formatFileSize(bytes?: number) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
-  word-break: break-all;
 }
 </style>

@@ -22,6 +22,17 @@ const hasTargetContract = computed(() => {
   return Boolean(preview.value?.hasContract || preview.value?.contractId || preview.value?.contractTitle)
 })
 
+const ROLE_CODE_LABELS: Record<string, string> = {
+  ORG_OWNER: "组织所有者",
+  ORG_ADMIN: "组织管理员",
+  HR_MANAGER: "HR 主管",
+  HR_OPERATOR: "HR 经办",
+  LEGAL_REVIEWER: "法务审核",
+  ADMIN_HR: "企业 HR 管理员",
+  EMPLOYEE: "普通员工",
+  VERIFIER: "外部验真用户"
+}
+
 const displayRoleNames = computed(() => {
   if (!preview.value) {
     return ["普通员工"]
@@ -33,7 +44,7 @@ const displayRoleNames = computed(() => {
     return preview.value.roleNames
   }
   if (preview.value.roleCodes && preview.value.roleCodes.length > 0) {
-    return preview.value.roleCodes
+    return preview.value.roleCodes.map(code => ROLE_CODE_LABELS[code] || code)
   }
   return ["普通员工"]
 })
@@ -169,7 +180,7 @@ onMounted(() => {
 
         <template v-else-if="preview">
           <div v-if="!preview.valid" class="invalid-box">
-            <el-icon :size="40" color="#f59e0b">
+            <el-icon :size="40" color="var(--z-warn-dot)">
               <WarningFilled />
             </el-icon>
             <h3>该邀请已失效</h3>
@@ -195,7 +206,7 @@ onMounted(() => {
                 {{ preview.orgName || "-" }}
               </el-descriptions-item>
               <el-descriptions-item label="邀请类型">
-                {{ hasTargetContract ? "入会并认领签署 (JOIN_AND_SIGN)" : "加入组织 (JOIN_ORG)" }}
+                {{ hasTargetContract ? "入会并认领签署" : "加入组织" }}
               </el-descriptions-item>
               <el-descriptions-item v-if="preview.deptName" label="分配部门">
                 {{ preview.deptName }}
@@ -307,7 +318,7 @@ onMounted(() => {
   border-radius: 12px;
   border: 1px solid var(--z-border);
   background-color: var(--z-surface);
-  box-shadow: 0 4px 20px rgba(9, 9, 11, 0.04) !important;
+  box-shadow: var(--z-card-shadow);
 }
 
 .brand-row {
@@ -377,7 +388,7 @@ onMounted(() => {
 .claim-tip {
   margin-top: 6px;
   font-size: 12px;
-  color: #64748b;
+  color: var(--z-ink-muted);
 }
 
 .auth-actions {
@@ -392,7 +403,7 @@ onMounted(() => {
 .current-user-tip {
   margin-bottom: 12px;
   font-size: 13px;
-  color: #475569;
+  color: var(--z-ink-secondary);
   text-align: center;
 }
 
@@ -405,12 +416,12 @@ onMounted(() => {
   margin-top: 20px;
   padding: 20px 12px;
   text-align: center;
-  color: #475569;
+  color: var(--z-ink-secondary);
 
   h3 {
     margin: 12px 0 8px;
     font-size: 18px;
-    color: #0f172a;
+    color: var(--z-ink);
   }
 
   p {

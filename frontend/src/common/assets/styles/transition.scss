@@ -1,24 +1,25 @@
-// https://cn.vuejs.org/guide/built-ins/transition
+// Vue 3 页面与 Logo 过渡动效
 
-// fade-transform
 .fade-transform-leave-active,
 .fade-transform-enter-active {
-  transition: all 0.5s;
-}
-.fade-transform-enter {
-  opacity: 0;
-  transform: translateX(-30px);
-}
-.fade-transform-leave-to {
-  opacity: 0;
-  transform: translateX(30px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
-// layout-logo-fade
+.fade-transform-enter-from {
+  opacity: 0;
+  transform: translateX(-10px);
+}
+
+.fade-transform-leave-to {
+  opacity: 0;
+  transform: translateX(10px);
+}
+
 .layout-logo-fade-enter-active,
 .layout-logo-fade-leave-active {
-  transition: opacity 1.5s;
+  transition: opacity 0.22s ease;
 }
+
 .layout-logo-fade-enter-from,
 .layout-logo-fade-leave-to {
   opacity: 0;

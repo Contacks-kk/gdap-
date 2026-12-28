@@ -6,13 +6,15 @@ const whiteListByPath: string[] = [
 ]
 
 const whiteListByPrefix: string[] = [
-  "/invite/"
+  "/invite/",
+  "/personal/sign/"
 ]
 
 const whiteListByName: RouteRecordNameGeneric[] = [
   "Login",
   "Register",
-  "AcceptInvite"
+  "AcceptInvite",
+  "AcceptPersonalSign"
 ]
 
 /** 判断目标路由是否在免登录白名单中 */

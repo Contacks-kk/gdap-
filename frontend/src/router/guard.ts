@@ -1,7 +1,7 @@
 import type { Router } from "vue-router"
 import { setRouteChange } from "@@/composables/useRouteListener"
 import { useTitle } from "@@/composables/useTitle"
-import { getCurrentOrgId, getToken } from "@@/utils/local-storage"
+import { getCurrentOrgId, getToken, getWorkspaceMode, setWorkspaceMode } from "@@/utils/local-storage"
 import NProgress from "nprogress"
 import { usePermissionStore } from "@/pinia/stores/permission"
 import { resolveHomePath, useUserStore } from "@/pinia/stores/user"
@@ -29,15 +29,15 @@ export function registerNavigationGuard(router: Router) {
       return `${LOGIN_PATH}?redirect=${encodeURIComponent(to.fullPath)}`
     }
 
-    // 已登录访问邀请接受页时直接放行，避免被选组织流程拦截
-    if (to.path.startsWith("/invite/")) {
+    // 已登录访问组织邀请或个人签约邀请接受页时直接放行，避免被选组织流程拦截
+    if (to.path.startsWith("/invite/") || to.path.startsWith("/personal/sign/")) {
       if (!userStore.isGotUserInfo) {
         await userStore.getInfo().catch(() => undefined)
       }
       return true
     }
 
-    // 首次进入或刷新页面时拉取用户资料、组织列表并恢复当前标签页的组织上下文
+    // 首次进入或刷新页面时拉取用户资料、组织列表并恢复当前标签页的工作空间上下文
     if (!userStore.isGotUserInfo || !userStore.isOrgsLoaded || permissionStore.addRoutes.length === 0) {
       try {
         if (!userStore.isGotUserInfo) {
@@ -48,27 +48,52 @@ export function registerNavigationGuard(router: Router) {
           await userStore.fetchMyOrgs()
         }
 
-        // 从 sessionStorage 恢复当前标签页组织，否则按默认/单组织规则决议
+        const savedWorkspaceMode = getWorkspaceMode()
         const tabOrgId = getCurrentOrgId()
         const activeIds = new Set(userStore.activeOrgs.map(o => o.orgId))
-        const targetOrgId
-          = (tabOrgId && activeIds.has(tabOrgId) ? tabOrgId : null)
-            || (userStore.resolvedOrgId && activeIds.has(userStore.resolvedOrgId) ? userStore.resolvedOrgId : null)
-            || (userStore.activeOrgs.length === 1 ? userStore.activeOrgs[0].orgId : null)
 
-        if (targetOrgId) {
-          if (!userStore.isContextLoaded || userStore.currentOrgId !== targetOrgId) {
-            await userStore.loadOrgContext(targetOrgId)
-          }
-        } else {
+        // 优先保留当前标签页已选择的个人空间模式，防止刷新后自动跳回组织
+        if (savedWorkspaceMode === "PERSONAL") {
           userStore.clearOrgContext()
+          userStore.workspaceMode = "PERSONAL"
+        } else {
+          // 未锁定个人空间时，优先恢复标签页组织；无标签页组织且默认偏好为个人空间时进入个人空间
+          const preferPersonalDefault
+            = !tabOrgId
+              && (userStore.resolvedWorkspaceType === "PERSONAL"
+                || userStore.defaultWorkspaceType === "PERSONAL")
+          const targetOrgId = preferPersonalDefault
+            ? null
+            : (tabOrgId && activeIds.has(tabOrgId) ? tabOrgId : null)
+              || (userStore.resolvedOrgId && activeIds.has(userStore.resolvedOrgId) ? userStore.resolvedOrgId : null)
+              || (userStore.activeOrgs.length === 1 ? userStore.activeOrgs[0].orgId : null)
+
+          if (targetOrgId) {
+            setWorkspaceMode("ORG")
+            userStore.workspaceMode = "ORG"
+            if (!userStore.isContextLoaded || userStore.currentOrgId !== targetOrgId) {
+              await userStore.loadOrgContext(targetOrgId)
+            }
+          } else {
+            userStore.clearOrgContext()
+            if (preferPersonalDefault || userStore.activeOrgs.length === 0) {
+              setWorkspaceMode("PERSONAL")
+            }
+            userStore.workspaceMode = "PERSONAL"
+          }
         }
 
         userStore.rebuildRoutes()
 
-        // 若目标为登录/注册/根路径，按组织数量决定去选组织页或默认首页
+        // 若目标为登录/注册/根路径，按工作空间偏好与组织数量决定去向
         if (to.path === LOGIN_PATH || to.path === "/register" || to.path === "/") {
-          if (!userStore.hasActiveOrg && userStore.activeOrgs.length > 1) {
+          const shouldSelectOrg
+            = !userStore.hasActiveOrg
+              && userStore.activeOrgs.length > 1
+              && savedWorkspaceMode !== "PERSONAL"
+              && userStore.defaultWorkspaceType !== "PERSONAL"
+              && userStore.resolvedWorkspaceType !== "PERSONAL"
+          if (shouldSelectOrg) {
             return {
               path: SELECT_ORG_PATH,
               replace: true
@@ -98,18 +123,24 @@ export function registerNavigationGuard(router: Router) {
 
     // 已登录访问登录/注册/根路径时跳转工作台或组织选择页
     if (to.path === LOGIN_PATH || to.path === "/register" || to.path === "/") {
-      if (!userStore.hasActiveOrg && userStore.activeOrgs.length > 1) {
+      const shouldSelectOrg
+        = !userStore.hasActiveOrg
+          && userStore.activeOrgs.length > 1
+          && getWorkspaceMode() !== "PERSONAL"
+          && userStore.defaultWorkspaceType !== "PERSONAL"
+          && userStore.resolvedWorkspaceType !== "PERSONAL"
+      if (shouldSelectOrg) {
         return SELECT_ORG_PATH
       }
       return resolveHomePath(userStore.permissions, userStore.roleCodes, userStore.hasActiveOrg)
     }
 
-    // 需要活跃组织上下文的路由在未选组织时引导去选组织页
+    // 需要活跃组织上下文的路由在未选组织时引导去选组织页或个人签约空间
     if (to.meta?.requiresOrg && !userStore.hasActiveOrg) {
       if (userStore.activeOrgs.length > 0) {
         return SELECT_ORG_PATH
       }
-      return "/verifier/workbench"
+      return "/personal/contracts"
     }
 
     // 校验已加载路由的 RBAC 权限码与角色

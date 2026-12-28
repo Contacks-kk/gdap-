@@ -8,10 +8,8 @@ export default defineConfig({
       prefix: "un-",
       prefixedOnly: false
     }),
-    // 默认预设
-    presetWind3({
-      important: "#app"
-    })
+    // 移除 important: "#app"，避免 append-to-body 弹窗/抽屉内工具类静默失效
+    presetWind3()
   ],
   // 自定义规则
   rules: [],

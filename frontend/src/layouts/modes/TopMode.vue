@@ -62,9 +62,9 @@ $transition-time: 0.35s;
 
 .app-main {
   transition: padding-left $transition-time;
-  padding-top: var(--v3-navigationbar-height);
+  padding-top: calc(var(--v3-navigationbar-height) + var(--v3-header-border-bottom-width));
   height: 100vh;
-  overflow: auto;
+  overflow: hidden;
 }
 
 .has-tags-view {

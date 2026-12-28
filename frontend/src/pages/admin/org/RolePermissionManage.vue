@@ -41,6 +41,57 @@ const selectedRole = computed(() => {
   return roles.value.find(r => r.id === selectedRoleId.value) || null
 })
 
+const MODULE_LABELS: Record<string, string> = {
+  AUTH: "认证授权",
+  ORG: "组织与成员",
+  INVITE: "邀请管理",
+  TEMPLATE: "合同模板",
+  CONTRACT: "合同管理",
+  AMENDMENT: "合同变更",
+  SIGN: "电子签署",
+  BLOCKCHAIN: "链上存证",
+  VERIFY: "文件验真",
+  AUDIT: "审计日志",
+  DASHBOARD: "数据看板",
+  SEAL: "印章管理",
+  OTHER: "其他权限"
+}
+
+const ROLE_CODE_LABELS: Record<string, string> = {
+  ORG_OWNER: "组织所有者",
+  ORG_ADMIN: "组织管理员",
+  HR_MANAGER: "HR 主管",
+  HR_OPERATOR: "HR 经办",
+  LEGAL_REVIEWER: "法务审核",
+  ADMIN_HR: "企业 HR 管理员",
+  EMPLOYEE: "普通员工",
+  VERIFIER: "外部验真用户"
+}
+
+/** 映射权限模块为中文分组名称 */
+function formatModuleName(moduleName?: string | null) {
+  if (!moduleName) {
+    return "其他权限"
+  }
+  return MODULE_LABELS[moduleName] || moduleName
+}
+
+/** 读取成员真实状态（兼容 memberStatus 与历史 status 字段） */
+function getMemberStatus(row: OrgMemberItem): string {
+  return String(row.memberStatus || row.status || "")
+}
+
+/** 汇总成员角色中文展示名称 */
+function resolveMemberRoleLabels(roleNames?: string[] | null, roleCodes?: string[] | null) {
+  if (roleNames && roleNames.length > 0) {
+    return roleNames
+  }
+  if (roleCodes && roleCodes.length > 0) {
+    return roleCodes.map(code => ROLE_CODE_LABELS[code] || code)
+  }
+  return []
+}
+
 const groupedPermissions = computed(() => {
   const map = new Map<string, PermissionItem[]>()
   for (const perm of permissions.value) {
@@ -257,11 +308,13 @@ onMounted(() => {
                 组织角色列表 ({{ roles.length }})
               </div>
               <el-empty v-if="roles.length === 0" description="暂无角色" :image-size="60" />
-              <div
+              <button
                 v-for="role in roles"
                 :key="role.id"
+                type="button"
                 class="role-list-item"
                 :class="{ 'is-selected': role.id === selectedRoleId }"
+                :aria-pressed="role.id === selectedRoleId"
                 @click="selectRole(role)"
               >
                 <div class="role-item-head">
@@ -273,7 +326,7 @@ onMounted(() => {
                 <div class="role-item-code">
                   {{ role.roleCode }}
                 </div>
-              </div>
+              </button>
             </div>
 
             <div class="perm-panel">
@@ -304,7 +357,7 @@ onMounted(() => {
                 <el-checkbox-group v-model="checkedPermissionIds">
                   <div v-for="group in groupedPermissions" :key="group.moduleName" class="perm-group-card">
                     <div class="perm-group-head">
-                      <span class="group-title">{{ group.moduleName }}</span>
+                      <span class="group-title">{{ formatModuleName(group.moduleName) }}</span>
                       <el-button link type="primary" size="small" @click="toggleGroup(group.items)">
                         全选 / 反选
                       </el-button>
@@ -333,39 +386,43 @@ onMounted(() => {
 
         <el-tab-pane :label="`成员多角色分配 (${members.length})`" name="members">
           <el-table :data="members" stripe empty-text="暂无组织成员">
-            <el-table-column prop="id" label="成员 ID" width="90" />
-            <el-table-column prop="realName" label="姓名" width="120">
+            <el-table-column prop="id" label="编号" width="72">
+              <template #default="{ row }">
+                <span class="tabular-nums">{{ row.id }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="realName" label="姓名" width="110" show-overflow-tooltip>
               <template #default="{ row }">
                 {{ row.realName || row.username || "-" }}
               </template>
             </el-table-column>
-            <el-table-column prop="username" label="账号" width="130" />
-            <el-table-column prop="deptName" label="部门" width="140">
+            <el-table-column prop="username" label="账号" width="120" show-overflow-tooltip />
+            <el-table-column prop="deptName" label="部门" width="130" show-overflow-tooltip>
               <template #default="{ row }">
                 {{ row.deptName || "-" }}
               </template>
             </el-table-column>
-            <el-table-column label="成员状态" width="115">
+            <el-table-column label="成员状态" width="108">
               <template #default="{ row }">
-                <StatusTag kind="member" :value="row.status" />
+                <StatusTag kind="member" :value="getMemberStatus(row as OrgMemberItem)" />
               </template>
             </el-table-column>
-            <el-table-column label="当前持有角色" min-width="240">
+            <el-table-column label="当前持有角色" min-width="200">
               <template #default="{ row }">
                 <div class="role-chip-wrap">
                   <el-tag
-                    v-for="rName in (row.roleNames?.length ? row.roleNames : row.roleCodes || [])"
+                    v-for="rName in resolveMemberRoleLabels(row.roleNames, row.roleCodes)"
                     :key="rName"
                     size="small"
                     effect="light"
                   >
                     {{ rName }}
                   </el-tag>
-                  <span v-if="!row.roleNames?.length && !row.roleCodes?.length" class="text-muted">未分配角色</span>
+                  <span v-if="resolveMemberRoleLabels(row.roleNames, row.roleCodes).length === 0" class="text-muted">未分配角色</span>
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="130" fixed="right">
+            <el-table-column label="操作" width="115" fixed="right">
               <template #default="{ row }">
                 <el-button
                   v-permission="['org:role:assign', 'org:manage']"
@@ -416,7 +473,7 @@ onMounted(() => {
           :value="role.id"
           border
         >
-          {{ role.roleName }} ({{ role.roleCode }})
+          {{ role.roleName }}
         </el-checkbox>
       </el-checkbox-group>
       <template #footer>
@@ -432,27 +489,6 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.page-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-}
-
 .header-actions {
   display: flex;
   align-items: center;
@@ -461,7 +497,7 @@ onMounted(() => {
 
 .matrix-layout {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 256px minmax(0, 1fr);
   gap: 18px;
 
   @media (max-width: 900px) {
@@ -470,32 +506,52 @@ onMounted(() => {
 }
 
 .role-sidebar {
-  border-right: 1px solid var(--el-border-color-lighter);
+  border-right: 1px solid var(--z-border);
   padding-right: 14px;
+
+  @media (max-width: 900px) {
+    border-right: none;
+    border-bottom: 1px solid var(--z-border);
+    padding-right: 0;
+    padding-bottom: 14px;
+  }
 }
 
 .panel-heading {
   font-size: 13px;
-  font-weight: 700;
-  color: var(--el-text-color-secondary);
+  font-weight: 600;
+  color: var(--z-ink-muted);
   margin-bottom: 10px;
 }
 
 .role-list-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: var(--z-ink);
+  background-color: var(--z-surface);
   padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--z-radius);
+  border: 1px solid var(--z-border);
   margin-bottom: 8px;
   cursor: pointer;
-  transition: border-color 0.15s, background-color 0.15s;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 
   &:hover {
-    background-color: var(--el-fill-color-light);
+    background-color: var(--z-muted);
+    border-color: var(--z-border-strong);
+  }
+
+  &:focus-visible {
+    outline: none;
+    border-color: var(--z-brand);
+    box-shadow: 0 0 0 3px var(--z-focus-ring);
   }
 
   &.is-selected {
-    border-color: var(--el-color-primary);
-    background-color: var(--el-color-primary-light-9);
+    border-color: var(--z-brand);
+    background-color: var(--z-accent-soft);
   }
 }
 
@@ -509,12 +565,13 @@ onMounted(() => {
 .role-item-name {
   font-size: 14px;
   font-weight: 600;
+  color: var(--z-ink);
 }
 
 .role-item-code {
   margin-top: 2px;
   font-size: 11px;
-  color: var(--el-text-color-secondary);
+  color: var(--z-ink-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -529,13 +586,14 @@ onMounted(() => {
 
 .perm-role-title {
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 600;
+  color: var(--z-ink);
 }
 
 .perm-role-desc {
   margin-top: 4px;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--z-ink-muted);
 }
 
 .perm-groups {
@@ -546,9 +604,9 @@ onMounted(() => {
 
 .perm-group-card {
   padding: 12px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--el-border-color-lighter);
-  background-color: var(--el-fill-color-blank);
+  border-radius: var(--z-radius);
+  border: 1px solid var(--z-border);
+  background-color: var(--z-surface);
   margin-bottom: 12px;
 }
 
@@ -561,8 +619,8 @@ onMounted(() => {
 
 .group-title {
   font-size: 13px;
-  font-weight: 700;
-  color: var(--el-text-color-primary);
+  font-weight: 600;
+  color: var(--z-ink);
 }
 
 .perm-items {
@@ -585,12 +643,13 @@ onMounted(() => {
 
 .perm-name {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
+  color: var(--z-ink);
 }
 
 .perm-code {
   font-size: 11px;
-  color: var(--el-text-color-secondary);
+  color: var(--z-ink-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -608,6 +667,6 @@ onMounted(() => {
 
 .text-muted {
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--z-ink-muted);
 }
 </style>

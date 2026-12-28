@@ -2,14 +2,17 @@
 import type { SignFieldItem } from "@@/types/domain"
 import { Close, EditPen } from "@element-plus/icons-vue"
 
+type SignFieldType = SignFieldItem["fieldType"]
+
 interface Props {
   fields: SignFieldItem[]
   currentPage: number
   mode?: "edit" | "preview"
-  drawTool?: "EMPLOYEE_SIGN" | "COMPANY_SEAL" | null
+  drawTool?: SignFieldType | null
   selectedFieldId?: string | null
   signaturePreviewUrl?: string
   canSign?: boolean
+  activeSignFieldType?: SignFieldType | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -17,7 +20,8 @@ const props = withDefaults(defineProps<Props>(), {
   drawTool: null,
   selectedFieldId: null,
   signaturePreviewUrl: "",
-  canSign: false
+  canSign: false,
+  activeSignFieldType: null
 })
 
 const emit = defineEmits<{
@@ -49,9 +53,57 @@ interface DragState {
 const dragState = ref<DragState | null>(null)
 
 /** 生成唯一框选区域 ID */
-function generateFieldId(fieldType: "EMPLOYEE_SIGN" | "COMPANY_SEAL") {
-  const prefix = fieldType === "COMPANY_SEAL" ? "seal_" : "emp_sig_"
+function generateFieldId(fieldType: SignFieldType) {
+  let prefix = "emp_sig_"
+  if (fieldType === "COMPANY_SEAL") {
+    prefix = "seal_"
+  } else if (fieldType === "PARTY_A_SIGN") {
+    prefix = "party_a_"
+  } else if (fieldType === "PARTY_B_SIGN") {
+    prefix = "party_b_"
+  }
   return `${prefix}${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+}
+
+/** 判断框选类型是否属于手写签名区域 */
+function isHandSignField(fieldType: SignFieldType): boolean {
+  return fieldType === "EMPLOYEE_SIGN" || fieldType === "PARTY_A_SIGN" || fieldType === "PARTY_B_SIGN"
+}
+
+/** 返回框选类型对应的默认中文标签 */
+function getDefaultFieldLabel(fieldType: SignFieldType): string {
+  if (fieldType === "COMPANY_SEAL") {
+    return "企业电子公章"
+  }
+  if (fieldType === "PARTY_A_SIGN") {
+    return "甲方签名"
+  }
+  if (fieldType === "PARTY_B_SIGN") {
+    return "乙方签名"
+  }
+  return "员工手写签名"
+}
+
+/** 返回框选类型对应的视觉样式类名 */
+function getFieldTypeClass(fieldType: SignFieldType): string {
+  if (fieldType === "COMPANY_SEAL") {
+    return "is-seal"
+  }
+  if (fieldType === "PARTY_A_SIGN") {
+    return "is-party-a"
+  }
+  if (fieldType === "PARTY_B_SIGN") {
+    return "is-party-b"
+  }
+  return "is-employee"
+}
+
+/** 判断当前框选是否为当前用户可签或可预览签名的目标区域 */
+function isTargetSignField(field: SignFieldItem): boolean {
+  if (props.activeSignFieldType) {
+    return field.fieldType === props.activeSignFieldType
+  }
+  return isHandSignField(field.fieldType)
 }
 
 /** 将鼠标/触控坐标归一化为相对于当前 PDF 页的 0..1 比例 */
@@ -264,13 +316,13 @@ function handlePointerUp(event: PointerEvent) {
   const created: SignFieldItem = {
     fieldId: generateFieldId(props.drawTool),
     fieldType: props.drawTool,
-    label: props.drawTool === "COMPANY_SEAL" ? "企业电子公章" : "员工手写签名",
+    label: getDefaultFieldLabel(props.drawTool),
     page: props.currentPage,
     xRatio: Number(left.toFixed(4)),
     yRatio: Number(top.toFixed(4)),
     wRatio: Number(width.toFixed(4)),
     hRatio: Number(height.toFixed(4)),
-    required: props.drawTool === "EMPLOYEE_SIGN"
+    required: props.drawTool !== "COMPANY_SEAL"
   }
 
   emit("update:fields", [...props.fields, created])
@@ -288,9 +340,9 @@ function handleRemoveField(event: MouseEvent, fieldId: string) {
   }
 }
 
-/** 员工在预览模式下点击签名框打开手写板 */
+/** 签署人在预览模式下点击目标签名框打开手写板 */
 function handlePreviewFieldClick(field: SignFieldItem) {
-  if (props.mode !== "preview" || !props.canSign || field.fieldType !== "EMPLOYEE_SIGN") {
+  if (props.mode !== "preview" || !props.canSign || !isTargetSignField(field)) {
     return
   }
   emit("signFieldClick", field)
@@ -314,31 +366,32 @@ function handlePreviewFieldClick(field: SignFieldItem) {
       v-for="field in pageFields"
       :key="field.fieldId"
       class="sign-field-box"
-      :class="{
-        'is-employee': field.fieldType === 'EMPLOYEE_SIGN',
-        'is-seal': field.fieldType === 'COMPANY_SEAL',
-        'is-selected': mode === 'edit' && selectedFieldId === field.fieldId,
-        'is-signed': mode === 'preview' && field.fieldType === 'EMPLOYEE_SIGN' && Boolean(signaturePreviewUrl),
-        'is-clickable': mode === 'preview' && canSign && field.fieldType === 'EMPLOYEE_SIGN'
-      }"
+      :class="[
+        getFieldTypeClass(field.fieldType),
+        {
+          'is-selected': mode === 'edit' && selectedFieldId === field.fieldId,
+          'is-signed': mode === 'preview' && isTargetSignField(field) && Boolean(signaturePreviewUrl),
+          'is-clickable': mode === 'preview' && canSign && isTargetSignField(field)
+        }
+      ]"
       :style="getFieldBoxStyle(field)"
       @pointerdown="handleBoxPointerDown($event, field)"
       @click="handlePreviewFieldClick(field)"
     >
-      <template v-if="mode === 'preview' && field.fieldType === 'EMPLOYEE_SIGN' && signaturePreviewUrl">
+      <template v-if="mode === 'preview' && isTargetSignField(field) && signaturePreviewUrl">
         <img :src="signaturePreviewUrl" alt="手写签名预览" class="sig-in-box-img">
       </template>
 
       <template v-else>
         <div class="field-caption">
-          <el-icon v-if="mode === 'preview' && canSign && field.fieldType === 'EMPLOYEE_SIGN'" :size="12">
+          <el-icon v-if="mode === 'preview' && canSign && isTargetSignField(field)" :size="12">
             <EditPen />
           </el-icon>
           <span>
             {{
-              mode === 'preview' && canSign && field.fieldType === 'EMPLOYEE_SIGN'
+              mode === 'preview' && canSign && isTargetSignField(field)
                 ? '点击此处或点【签约】落笔'
-                : field.label
+                : (field.label || getDefaultFieldLabel(field.fieldType))
             }}
           </span>
         </div>
@@ -349,6 +402,7 @@ function handlePreviewFieldClick(field: SignFieldItem) {
         type="button"
         class="field-delete-btn"
         title="删除此区域"
+        aria-label="删除此区域"
         @pointerdown.stop
         @click="handleRemoveField($event, field.fieldId)"
       >
@@ -366,9 +420,9 @@ function handlePreviewFieldClick(field: SignFieldItem) {
     </div>
 
     <div
-      v-if="drawingRectStyle"
+      v-if="drawingRectStyle && drawTool"
       class="sign-field-box is-drawing-temp"
-      :class="drawTool === 'COMPANY_SEAL' ? 'is-seal' : 'is-employee'"
+      :class="getFieldTypeClass(drawTool)"
       :style="drawingRectStyle"
     />
   </div>
@@ -399,36 +453,48 @@ function handlePreviewFieldClick(field: SignFieldItem) {
   line-height: 1.2;
   transition: box-shadow 0.15s ease;
 
-  &.is-employee {
-    border: 1.5px dashed #059669;
-    background-color: rgba(16, 185, 129, 0.08);
-    color: #065f46;
+  &.is-employee,
+  &.is-party-b {
+    border: 1.5px dashed var(--z-paper-party-b);
+    background-color: var(--z-paper-party-b-soft);
+    color: var(--z-paper-party-b);
+  }
+
+  &.is-party-a {
+    border: 1.5px dashed var(--z-paper-party-a);
+    background-color: var(--z-paper-party-a-soft);
+    color: var(--z-paper-party-a);
   }
 
   &.is-seal {
-    border: 1.5px dashed #b91c1c;
-    background-color: rgba(185, 28, 28, 0.07);
-    color: #991b1b;
+    border: 1.5px dashed var(--z-paper-seal);
+    background-color: var(--z-paper-seal-soft);
+    color: var(--z-paper-seal);
   }
 
   &.is-signed {
     border-style: solid;
     border-width: 1px;
-    border-color: rgba(24, 24, 27, 0.18);
-    background-color: rgba(255, 255, 255, 0.55);
+    border-color: var(--z-paper-border);
+    background-color: color-mix(in srgb, var(--z-paper-bg) 60%, transparent);
   }
 
   &.is-selected {
     border-style: solid;
-    box-shadow: 0 0 0 2px rgba(24, 24, 27, 0.22);
+    box-shadow: 0 0 0 2px var(--z-focus-ring);
   }
 
   &.is-clickable {
     pointer-events: auto;
     cursor: pointer;
 
-    &:hover {
-      background-color: rgba(16, 185, 129, 0.15);
+    &.is-employee:hover,
+    &.is-party-b:hover {
+      box-shadow: inset 0 0 0 999px var(--z-paper-party-b-soft);
+    }
+
+    &.is-party-a:hover {
+      box-shadow: inset 0 0 0 999px var(--z-paper-party-a-soft);
     }
   }
 
@@ -471,7 +537,7 @@ function handlePreviewFieldClick(field: SignFieldItem) {
   height: 18px;
   border-radius: 999px;
   border: 1px solid #ffffff;
-  background-color: #18181b;
+  background-color: #1e293b;
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -480,7 +546,12 @@ function handlePreviewFieldClick(field: SignFieldItem) {
   padding: 0;
 
   &:hover {
-    background-color: #dc2626;
+    background-color: var(--z-danger-dot);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--z-brand);
+    outline-offset: 1px;
   }
 }
 
@@ -491,7 +562,7 @@ function handlePreviewFieldClick(field: SignFieldItem) {
   width: 10px;
   height: 10px;
   border-radius: 2px;
-  background-color: #18181b;
+  background-color: #1e293b;
   border: 1px solid #ffffff;
   cursor: nwse-resize;
 }

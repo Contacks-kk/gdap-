@@ -26,7 +26,7 @@ const DEFAULT_CONFIG: LayoutsConfig = {
   fixedHeader: true,
   showFooter: false,
   showLogo: true,
-  showNotify: false,
+  showNotify: true,
   showThemeSwitch: true,
   showScreenfull: true,
   showSearchMenu: true,

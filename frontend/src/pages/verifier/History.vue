@@ -70,21 +70,35 @@ onMounted(() => {
 
 <template>
   <div class="app-container">
-    <el-card shadow="never">
-      <div class="toolbar">
-        <div class="toolbar-left">
+    <div class="page-header">
+      <div>
+        <h2 class="page-title">
+          历史验真记录
+        </h2>
+        <p class="page-subtitle">
+          查阅历次合同文件验真结论、上传与链上哈希比对详情及校验耗时
+        </p>
+      </div>
+      <el-button type="primary" :icon="UploadFilled" @click="router.push('/verifier/workbench')">
+        发起新文件验真
+      </el-button>
+    </div>
+
+    <el-card shadow="never" class="table-flush-card">
+      <div class="toolbar-top">
+        <div class="toolbar-filters">
           <el-input
             v-model="contractIdInput"
-            placeholder="按合同 ID 精确查询（数字）"
+            placeholder="按合同编号精确查询（数字）"
             clearable
-            style="width: 230px"
+            class="toolbar-input"
             @keyup.enter="handleSearch"
           />
-          <el-select v-model="resultFilter" placeholder="当前页结论筛选" clearable style="width: 185px">
-            <el-option label="MATCHED 真实有效" value="MATCHED" />
-            <el-option label="TAMPERED 疑似篡改" value="TAMPERED" />
-            <el-option label="CHAIN_MISMATCH 链库不一致" value="CHAIN_MISMATCH" />
-            <el-option label="NOT_FOUND 未匹配" value="NOT_FOUND" />
+          <el-select v-model="resultFilter" placeholder="验真结论筛选" clearable class="toolbar-select">
+            <el-option label="真实有效" value="MATCHED" />
+            <el-option label="疑似篡改" value="TAMPERED" />
+            <el-option label="链库不一致" value="CHAIN_MISMATCH" />
+            <el-option label="未匹配存证" value="NOT_FOUND" />
           </el-select>
           <el-button type="primary" :icon="Search" @click="handleSearch">
             查询
@@ -93,9 +107,6 @@ onMounted(() => {
             刷新
           </el-button>
         </div>
-        <el-button type="primary" :icon="UploadFilled" @click="router.push('/verifier/workbench')">
-          发起新文件验真
-        </el-button>
       </div>
 
       <el-alert
@@ -103,49 +114,73 @@ onMounted(() => {
         type="warning"
         show-icon
         :closable="false"
-        class="mb-3"
+        class="mx-4 mt-3"
         :title="`暂未拉取到历史验真记录：${loadError}`"
       />
 
       <el-table v-loading="loading" :data="filteredList" stripe empty-text="暂无历史验真记录">
-        <el-table-column prop="verifiedAt" label="验真时间" width="165" />
-        <el-table-column prop="uploadedFileName" label="上传文件名" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="contractId" label="合同 ID" width="90" />
-        <el-table-column label="验真结论" width="185">
+        <el-table-column prop="verifiedAt" label="验真时间" width="155">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.verifiedAt || "-" }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="uploadedFileName" label="上传文件名" min-width="155" show-overflow-tooltip />
+        <el-table-column prop="contractId" label="关联合同" width="84">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.contractId ? `#${row.contractId}` : "-" }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="验真结论" min-width="150">
           <template #default="{ row }">
             <StatusTag kind="verify" :value="row.verifyResult" />
           </template>
         </el-table-column>
-        <el-table-column label="存证模式" width="150">
+        <el-table-column label="存证模式" width="120">
           <template #default="{ row }">
             <ChainModeBadge :mode="row.chainMode" />
           </template>
         </el-table-column>
-        <el-table-column label="uploadedFileHash" width="160">
+        <el-table-column label="上传文件哈希" width="146">
           <template #default="{ row }">
-            <span class="mono-text">{{ formatShortHash(row.uploadedFileHash, 8, 6) }}</span>
+            <el-button
+              v-if="row.uploadedFileHash"
+              link
+              type="primary"
+              @click="copyToClipboard(row.uploadedFileHash, '上传文件哈希')"
+            >
+              <span class="hash-chip">{{ formatShortHash(row.uploadedFileHash, 6, 4) }}</span>
+            </el-button>
+            <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column label="expectedFileHash" width="160">
+        <el-table-column label="链上预期哈希" width="146">
           <template #default="{ row }">
-            <span class="mono-text">{{ formatShortHash(row.expectedFileHash || undefined, 8, 6) }}</span>
+            <el-button
+              v-if="row.expectedFileHash"
+              link
+              type="primary"
+              @click="copyToClipboard(row.expectedFileHash, '链上预期哈希')"
+            >
+              <span class="hash-chip">{{ formatShortHash(row.expectedFileHash, 6, 4) }}</span>
+            </el-button>
+            <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column label="耗时 (纯验 / 总计)" width="145">
+        <el-table-column label="校验 / 总耗时" width="114">
           <template #default="{ row }">
-            {{ row.pureVerifyMs ?? "-" }} ms / {{ row.totalApiMs ?? "-" }} ms
+            <span class="tabular-nums">{{ row.pureVerifyMs ?? "-" }} / {{ row.totalApiMs ?? "-" }} ms</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="95" fixed="right">
+        <el-table-column label="操作" width="84" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row as VerifyRecordItem)">
-              比对详情
+              详情
             </el-button>
           </template>
         </el-table-column>
       </el-table>
 
-      <div class="pager">
+      <div class="table-pager">
         <el-pagination
           v-model:current-page="pageNum"
           v-model:page-size="pageSize"
@@ -164,48 +199,58 @@ onMounted(() => {
         </div>
 
         <el-descriptions :column="1" border>
-          <el-descriptions-item label="记录 ID">
-            #{{ currentRecord.id }}
+          <el-descriptions-item label="验真记录编号">
+            <span class="tabular-nums">#{{ currentRecord.id }}</span>
           </el-descriptions-item>
           <el-descriptions-item label="验真文件名">
             {{ currentRecord.uploadedFileName }}
           </el-descriptions-item>
-          <el-descriptions-item label="关联合同 ID / 存证记录 ID">
-            合同 #{{ currentRecord.contractId ?? "-" }} · 存证 #{{ currentRecord.blockchainRecordId ?? "-" }}
+          <el-descriptions-item label="关联信息">
+            <span class="tabular-nums">合同 #{{ currentRecord.contractId ?? "-" }} · 存证 #{{ currentRecord.blockchainRecordId ?? "-" }}</span>
           </el-descriptions-item>
-          <el-descriptions-item label="上传文件哈希 (uploadedFileHash)">
-            <div class="mono-text">
-              {{ currentRecord.uploadedFileHash }}
+          <el-descriptions-item label="上传文件哈希">
+            <div class="hash-detail-row">
+              <span
+                class="hash-chip hash-chip--wrap"
+                @click="copyToClipboard(currentRecord.uploadedFileHash, '上传文件哈希')"
+              >
+                {{ currentRecord.uploadedFileHash }}
+              </span>
+              <el-button link type="primary" size="small" @click="copyToClipboard(currentRecord.uploadedFileHash, '上传文件哈希')">
+                复制
+              </el-button>
             </div>
-            <el-button link type="primary" size="small" @click="copyToClipboard(currentRecord.uploadedFileHash, 'uploadedFileHash')">
-              复制
-            </el-button>
           </el-descriptions-item>
-          <el-descriptions-item label="预期链上哈希 (expectedFileHash)">
-            <div class="mono-text">
-              {{ currentRecord.expectedFileHash || "无链上记录" }}
+          <el-descriptions-item label="链上预期哈希">
+            <div v-if="currentRecord.expectedFileHash" class="hash-detail-row">
+              <span
+                class="hash-chip hash-chip--wrap"
+                @click="copyToClipboard(currentRecord.expectedFileHash, '链上预期哈希')"
+              >
+                {{ currentRecord.expectedFileHash }}
+              </span>
+              <el-button
+                link
+                type="primary"
+                size="small"
+                @click="copyToClipboard(currentRecord.expectedFileHash, '链上预期哈希')"
+              >
+                复制
+              </el-button>
             </div>
-            <el-button
-              v-if="currentRecord.expectedFileHash"
-              link
-              type="primary"
-              size="small"
-              @click="copyToClipboard(currentRecord.expectedFileHash, 'expectedFileHash')"
-            >
-              复制
-            </el-button>
+            <span v-else>无链上记录</span>
           </el-descriptions-item>
-          <el-descriptions-item label="耗时 (pureVerifyMs / totalApiMs)">
-            {{ currentRecord.pureVerifyMs ?? "-" }} ms / {{ currentRecord.totalApiMs ?? "-" }} ms
+          <el-descriptions-item label="校验 / 总耗时">
+            <span class="tabular-nums">{{ currentRecord.pureVerifyMs ?? "-" }} ms / {{ currentRecord.totalApiMs ?? "-" }} ms</span>
           </el-descriptions-item>
-          <el-descriptions-item label="验真来源 / 客户端 IP">
+          <el-descriptions-item label="验真来源 / 客户端地址">
             {{ currentRecord.verifySource || "-" }} · {{ currentRecord.clientIp || "-" }}
           </el-descriptions-item>
           <el-descriptions-item label="验真说明">
             {{ currentRecord.detailMessage || "-" }}
           </el-descriptions-item>
           <el-descriptions-item label="验真执行时间">
-            {{ currentRecord.verifiedAt }}
+            <span class="tabular-nums">{{ currentRecord.verifiedAt }}</span>
           </el-descriptions-item>
         </el-descriptions>
       </template>
@@ -214,22 +259,6 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.toolbar-left {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
 .drawer-badges {
   display: flex;
   align-items: center;
@@ -237,15 +266,16 @@ onMounted(() => {
   margin-bottom: 16px;
 }
 
-.mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
-  word-break: break-all;
+.hash-detail-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 16px;
+.hash-chip--wrap {
+  white-space: normal;
+  word-break: break-all;
+  cursor: pointer;
 }
 </style>

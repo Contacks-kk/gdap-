@@ -10,7 +10,7 @@ const settingsStore = useSettingsStore()
 
 <template>
   <section class="app-main">
-    <div class="app-scrollbar">
+    <div class="app-scrollbar" :class="{ 'is-scroll-container': settingsStore.fixedHeader }">
       <!-- key 采用 route.path 和 route.fullPath 有着不同的效果，大多数时候 path 更通用 -->
       <router-view v-slot="{ Component, route }">
         <transition name="el-fade-in" mode="out-in">
@@ -22,10 +22,9 @@ const settingsStore = useSettingsStore()
       <!-- 页脚 -->
       <Footer v-if="settingsStore.showFooter" />
     </div>
-    <!-- 返回顶部 -->
-    <el-backtop />
-    <!-- 返回顶部（固定 Header 情况下） -->
-    <el-backtop target=".app-scrollbar" />
+    <!-- 返回顶部（按是否固定 Header 仅挂载单个实例，避免重复） -->
+    <el-backtop v-if="settingsStore.fixedHeader" target=".app-scrollbar" />
+    <el-backtop v-else />
   </section>
 </template>
 
@@ -39,10 +38,15 @@ const settingsStore = useSettingsStore()
 
 .app-scrollbar {
   flex-grow: 1;
-  overflow: auto;
+  min-width: 0;
+  overflow: visible;
   @extend %scrollbar;
   display: flex;
   flex-direction: column;
+  &.is-scroll-container {
+    height: 100%;
+    overflow: auto;
+  }
   .app-container-grow {
     flex-grow: 1;
   }

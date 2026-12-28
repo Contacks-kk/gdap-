@@ -32,6 +32,25 @@ const pageSize = ref(20)
 const total = ref(0)
 const unreadCount = ref(0)
 const list = ref<NotificationItem[]>([])
+const viewportWidth = ref(typeof window !== "undefined" ? window.innerWidth : 1280)
+
+/** 计算兼容所有 Element Plus 版本的响应式抽屉宽度 */
+const drawerSize = computed(() => {
+  return viewportWidth.value <= 500 ? "100%" : "460px"
+})
+
+/** 同步当前视口宽度以更新抽屉响应式尺寸 */
+function handleViewportResize() {
+  viewportWidth.value = window.innerWidth
+}
+
+onMounted(() => {
+  window.addEventListener("resize", handleViewportResize)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", handleViewportResize)
+})
 
 const orgFilterOptions = computed(() => {
   const map = new Map<number, { orgId: number; orgName: string; isHistorical: boolean }>()
@@ -115,6 +134,11 @@ async function handleMarkAllRead() {
   }
 }
 
+/** 判断通知是否属于个人签约空间 */
+function isPersonalNotification(item: NotificationItem): boolean {
+  return !item.orgId && Boolean(item.targetPath?.startsWith("/personal/"))
+}
+
 /** 判断通知是否属于当前标签页工作组织 */
 function isCurrentOrg(item: NotificationItem): boolean {
   if (!item.orgId) {
@@ -156,9 +180,40 @@ async function openRelatedItem(item: NotificationItem) {
     }
   }
 
+  // 个人空间通知：当前处于组织上下文时弹出切换确认且完成后停留在个人空间
+  if (isPersonalNotification(item)) {
+    if (userStore.hasActiveOrg) {
+      try {
+        await ElMessageBox.confirm(
+          "该请求属于「个人空间」，即将切换至个人空间处理，完成后不会自动跳回原组织。",
+          "切换至个人空间提示",
+          {
+            confirmButtonText: "切换并前往",
+            cancelButtonText: "取消",
+            type: "info"
+          }
+        )
+      } catch {
+        return
+      }
+
+      await markReadIfNeeded()
+      closeNotificationDrawer()
+      await userStore.enterPersonalWorkspace({
+        targetPath
+      })
+      return
+    }
+
+    await markReadIfNeeded()
+    closeNotificationDrawer()
+    router.push(targetPath)
+    return
+  }
+
   // 目标不属于当前组织时先弹窗确认，切换后停留在目标组织不自动跳回
   if (item.orgId && item.orgId !== userStore.currentOrgId) {
-    const orgLabel = item.orgName || `#${item.orgId}`
+    const orgLabel = item.orgName || "目标组织"
     const isActiveTarget = userStore.activeOrgs.some(org => org.orgId === item.orgId)
     if (isActiveTarget) {
       const isOrgAdminNotice = item.bizType === "ORG_JOIN_REQUEST" || item.bizType === "MEMBER_CHANGE"
@@ -307,7 +362,7 @@ watch(notificationRefreshSeq, () => {
   <el-drawer
     v-model="notificationDrawerVisible"
     direction="rtl"
-    size="460px"
+    :size="drawerSize"
     append-to-body
     class="notification-drawer"
   >
@@ -383,7 +438,7 @@ watch(notificationRefreshSeq, () => {
         type="warning"
         show-icon
         :closable="false"
-        class="mb-3"
+        class="drawer-alert"
         :title="`暂未拉取到站内通知：${loadError}`"
       />
 
@@ -401,12 +456,20 @@ watch(notificationRefreshSeq, () => {
               {{ resolveBizMeta(item.bizType).label }}
             </el-tag>
             <el-tag
-              v-if="item.orgId"
+              v-if="isPersonalNotification(item)"
+              size="small"
+              effect="plain"
+              :type="userStore.hasActiveOrg ? 'warning' : 'info'"
+            >
+              个人空间
+            </el-tag>
+            <el-tag
+              v-else-if="item.orgId"
               size="small"
               effect="plain"
               :type="isCurrentOrg(item) ? 'info' : 'warning'"
             >
-              {{ isCurrentOrg(item) ? "当前组织" : (item.orgName || `组织 #${item.orgId}`) }}
+              {{ isCurrentOrg(item) ? "当前组织" : (item.orgName || "其他组织") }}
             </el-tag>
             <span class="notice-time" :title="formatNotification(item).fullTime">
               {{ formatNotification(item).displayTime }}
@@ -499,21 +562,31 @@ watch(notificationRefreshSeq, () => {
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-width: 0;
+  overflow-x: hidden;
 }
 
 .category-tabs {
   margin-bottom: 10px;
+  min-width: 0;
+
+  :deep(.el-radio-group) {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
 }
 
 .drawer-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 10px;
 
   .org-select {
-    flex: 1;
+    flex: 1 1 180px;
     min-width: 0;
   }
 }
@@ -522,8 +595,14 @@ watch(notificationRefreshSeq, () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.drawer-alert {
+  margin-bottom: 12px;
+  flex-shrink: 0;
 }
 
 .notice-list {
@@ -640,6 +719,7 @@ watch(notificationRefreshSeq, () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -647,6 +727,7 @@ watch(notificationRefreshSeq, () => {
   padding-top: 12px;
   display: flex;
   justify-content: flex-end;
+  overflow-x: auto;
   border-top: 1px solid var(--z-border);
 }
 </style>

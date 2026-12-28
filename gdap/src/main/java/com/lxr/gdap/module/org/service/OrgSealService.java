@@ -47,7 +47,12 @@ public class OrgSealService {
     private static final Set<String> VALID_SEAL_TYPES = Set.of(
             ContractWorkflowConstants.SEAL_TYPE_OFFICIAL,
             ContractWorkflowConstants.SEAL_TYPE_CONTRACT,
-            ContractWorkflowConstants.SEAL_TYPE_LEGAL_REP
+            ContractWorkflowConstants.SEAL_TYPE_LEGAL_REP,
+            ContractWorkflowConstants.SEAL_TYPE_PERSONAL_SIGN
+    );
+    private static final Set<String> VALID_SOURCE_TYPES = Set.of(
+            ContractWorkflowConstants.SEAL_SOURCE_UPLOAD,
+            ContractWorkflowConstants.SEAL_SOURCE_HANDWRITTEN
     );
 
     private final OrgSealMapper sealMapper;
@@ -78,6 +83,7 @@ public class OrgSealService {
         List<OrgSeal> seals = sealMapper.selectList(
                 new LambdaQueryWrapper<OrgSeal>()
                         .eq(OrgSeal::getOrgId, orgId)
+                        .eq(OrgSeal::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .orderByAsc(OrgSeal::getId)
                         .last(CommonConstants.LIMIT_MAX_LIST_SQL)
         );
@@ -94,6 +100,7 @@ public class OrgSealService {
     public OrgSealDTO createSealFromMultipart(
             String sealName,
             String sealType,
+            String sourceType,
             Long custodianMemberId,
             MultipartFile file
     ) {
@@ -109,7 +116,7 @@ public class OrgSealService {
         } catch (IOException ex) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "Failed to read seal image file");
         }
-        return persistSeal(sealName, sealType, custodianMemberId, imageBytes);
+        return persistSeal(sealName, sealType, sourceType, custodianMemberId, imageBytes);
     }
 
     /**
@@ -118,7 +125,13 @@ public class OrgSealService {
     @Transactional(rollbackFor = Exception.class)
     public OrgSealDTO createSealFromBase64(SealCreateRequest request) {
         byte[] imageBytes = decodeBase64Image(request.getImageBase64());
-        return persistSeal(request.getSealName(), request.getSealType(), request.getCustodianMemberId(), imageBytes);
+        return persistSeal(
+                request.getSealName(),
+                request.getSealType(),
+                request.getSourceType(),
+                request.getCustodianMemberId(),
+                imageBytes
+        );
     }
 
     /**
@@ -135,13 +148,14 @@ public class OrgSealService {
                 new LambdaQueryWrapper<OrgSeal>()
                         .eq(OrgSeal::getId, sealId)
                         .eq(OrgSeal::getOrgId, orgId)
+                        .eq(OrgSeal::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .last(CommonConstants.LIMIT_ONE_SQL)
         );
         if (seal == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "Seal not found in organization: " + sealId);
         }
 
-        // Load seal image strictly scoped to the active organization
+        // Persist updated enabled status scoped to the active organization
         seal.setStatus(status);
         seal.setUpdatedAt(LocalDateTime.now());
         sealMapper.updateById(seal);
@@ -157,6 +171,7 @@ public class OrgSealService {
                 new LambdaQueryWrapper<OrgSeal>()
                         .eq(OrgSeal::getId, sealId)
                         .eq(OrgSeal::getOrgId, orgId)
+                        .eq(OrgSeal::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .last(CommonConstants.LIMIT_ONE_SQL)
         );
         if (seal == null || !StringUtils.hasText(seal.getImagePath())) {
@@ -177,6 +192,7 @@ public class OrgSealService {
     private OrgSealDTO persistSeal(
             String sealName,
             String sealType,
+            String sourceType,
             Long custodianMemberId,
             byte[] imageBytes
     ) {
@@ -191,6 +207,9 @@ public class OrgSealService {
         if (!VALID_SEAL_TYPES.contains(normalizedType)) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "Unsupported sealType: " + normalizedType);
         }
+
+        // Normalize and validate seal image source type
+        String normalizedSourceType = normalizeSourceType(sourceType);
 
         // Validate optional custodian belongs to the active organization
         if (custodianMemberId != null) {
@@ -219,9 +238,12 @@ public class OrgSealService {
 
         LocalDateTime now = LocalDateTime.now();
         OrgSeal seal = new OrgSeal();
+        seal.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
         seal.setOrgId(orgId);
+        seal.setOwnerUserId(null);
         seal.setSealName(sealName.trim());
         seal.setSealType(normalizedType);
+        seal.setSourceType(normalizedSourceType);
         seal.setImagePath(storageRef);
         seal.setCustodianMemberId(custodianMemberId);
         seal.setStatus(CommonConstants.STATUS_ENABLED);
@@ -230,6 +252,20 @@ public class OrgSealService {
         seal.setDeleted(CommonConstants.DELETED_NO);
         sealMapper.insert(seal);
         return enrichSeals(orgId, List.of(seal)).get(0);
+    }
+
+    /**
+     * Normalize and validate seal image source type, defaulting to UPLOAD.
+     */
+    private String normalizeSourceType(String sourceType) {
+        if (!StringUtils.hasText(sourceType)) {
+            return ContractWorkflowConstants.SEAL_SOURCE_UPLOAD;
+        }
+        String normalized = sourceType.trim().toUpperCase(Locale.ROOT);
+        if (!VALID_SOURCE_TYPES.contains(normalized)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "Unsupported sourceType: " + normalized);
+        }
+        return normalized;
     }
 
     /**
@@ -302,9 +338,12 @@ public class OrgSealService {
         for (OrgSeal seal : seals) {
             result.add(OrgSealDTO.builder()
                     .id(seal.getId())
+                    .scopeType(seal.getScopeType())
                     .orgId(seal.getOrgId())
+                    .ownerUserId(seal.getOwnerUserId())
                     .sealName(seal.getSealName())
                     .sealType(seal.getSealType())
+                    .sourceType(seal.getSourceType())
                     .imagePath(seal.getImagePath())
                     .custodianMemberId(seal.getCustodianMemberId())
                     .custodianName(

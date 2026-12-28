@@ -18,6 +18,40 @@ const logs = ref<AuditLogItem[]>([])
 const detailVisible = ref(false)
 const currentLog = ref<AuditLogItem | null>(null)
 
+const MODULE_LABELS: Record<string, string> = {
+  AUTH: "认证授权",
+  ORG: "组织权限",
+  INVITE: "邀请管理",
+  TEMPLATE: "合同模板",
+  CONTRACT: "合同管理",
+  AMENDMENT: "合同变更",
+  SIGN: "电子签署",
+  BLOCKCHAIN: "链上存证",
+  VERIFY: "文件验真"
+}
+
+const BIZ_TYPE_LABELS: Record<string, string> = {
+  CONTRACT_SIGN: "合同签署",
+  TEMPLATE_PUBLISH: "模板发布",
+  CONTRACT_AMEND: "合同变更"
+}
+
+/** 映射审计业务模块为中文名称 */
+function formatModuleName(moduleName?: string | null) {
+  if (!moduleName) {
+    return "-"
+  }
+  return MODULE_LABELS[moduleName] || moduleName
+}
+
+/** 映射审计业务类型为中文名称 */
+function formatBizType(bizType?: string | null) {
+  if (!bizType) {
+    return "-"
+  }
+  return BIZ_TYPE_LABELS[bizType] || bizType
+}
+
 /** 查询系统安全与业务审计日志 */
 async function loadAuditLogs() {
   loading.value = true
@@ -64,37 +98,48 @@ onMounted(() => {
 
 <template>
   <div class="app-container">
-    <el-card shadow="never">
-      <div class="toolbar">
-        <div class="toolbar-left">
-          <el-select v-model="moduleFilter" placeholder="业务模块" clearable style="width: 165px" @change="handleSearch">
-            <el-option label="认证授权 (AUTH)" value="AUTH" />
-            <el-option label="组织权限 (ORG)" value="ORG" />
-            <el-option label="邀请管理 (INVITE)" value="INVITE" />
-            <el-option label="合同模板 (TEMPLATE)" value="TEMPLATE" />
-            <el-option label="合同管理 (CONTRACT)" value="CONTRACT" />
-            <el-option label="合同变更 (AMENDMENT)" value="AMENDMENT" />
-            <el-option label="电子签署 (SIGN)" value="SIGN" />
-            <el-option label="链上存证 (BLOCKCHAIN)" value="BLOCKCHAIN" />
-            <el-option label="文件验真 (VERIFY)" value="VERIFY" />
+    <div class="page-header">
+      <div>
+        <h2 class="page-title">
+          系统审计日志
+        </h2>
+        <p class="page-subtitle">
+          追踪组织操作轨迹、权限调用、链上存证与文件验真记录，支持异常排查与溯源
+        </p>
+      </div>
+    </div>
+
+    <el-card shadow="never" class="table-flush-card">
+      <div class="toolbar-top">
+        <div class="toolbar-filters">
+          <el-select v-model="moduleFilter" placeholder="业务模块" clearable class="toolbar-select" @change="handleSearch">
+            <el-option label="认证授权" value="AUTH" />
+            <el-option label="组织权限" value="ORG" />
+            <el-option label="邀请管理" value="INVITE" />
+            <el-option label="合同模板" value="TEMPLATE" />
+            <el-option label="合同管理" value="CONTRACT" />
+            <el-option label="合同变更" value="AMENDMENT" />
+            <el-option label="电子签署" value="SIGN" />
+            <el-option label="链上存证" value="BLOCKCHAIN" />
+            <el-option label="文件验真" value="VERIFY" />
           </el-select>
           <el-input
             v-model="permissionFilter"
-            placeholder="权限码（如 template:publish）"
+            placeholder="权限标识（如 template:publish）"
             clearable
-            style="width: 210px"
+            class="toolbar-input"
             @keyup.enter="handleSearch"
           />
-          <el-select v-model="bizTypeFilter" placeholder="业务类型 (bizType)" clearable style="width: 165px" @change="handleSearch">
-            <el-option label="CONTRACT_SIGN" value="CONTRACT_SIGN" />
-            <el-option label="TEMPLATE_PUBLISH" value="TEMPLATE_PUBLISH" />
-            <el-option label="CONTRACT_AMEND" value="CONTRACT_AMEND" />
+          <el-select v-model="bizTypeFilter" placeholder="业务类型" clearable class="toolbar-select" @change="handleSearch">
+            <el-option label="合同签署" value="CONTRACT_SIGN" />
+            <el-option label="模板发布" value="TEMPLATE_PUBLISH" />
+            <el-option label="合同变更" value="CONTRACT_AMEND" />
           </el-select>
           <el-input
             v-model="contractIdInput"
-            placeholder="合同 ID（数字）"
+            placeholder="合同编号（数字）"
             clearable
-            style="width: 145px"
+            class="toolbar-select"
             @keyup.enter="handleSearch"
           />
           <el-button type="primary" :icon="Search" @click="handleSearch">
@@ -111,45 +156,57 @@ onMounted(() => {
         type="warning"
         show-icon
         :closable="false"
-        class="mb-3"
+        class="mx-4 mt-3"
         :title="`暂未拉取到审计日志：${loadError}`"
       />
 
       <el-table v-loading="loading" :data="logs" stripe empty-text="暂无审计日志记录">
-        <el-table-column prop="createdAt" label="操作时间" width="165" />
-        <el-table-column label="组织" width="120" show-overflow-tooltip>
+        <el-table-column prop="createdAt" label="操作时间" width="155">
           <template #default="{ row }">
-            {{ row.orgName || (row.orgId ? `#${row.orgId}` : "-") }}
+            <span class="tabular-nums">{{ row.createdAt || "-" }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="username" label="操作账号" width="115" />
-        <el-table-column label="权限码" width="165" show-overflow-tooltip>
+        <el-table-column label="所属组织" width="108" show-overflow-tooltip>
+          <template #default="{ row }">
+            {{ row.orgName || (row.orgId ? `组织 #${row.orgId}` : "-") }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="username" label="操作账号" width="100" show-overflow-tooltip />
+        <el-table-column label="权限标识" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">
             <span v-if="row.permissionCode" class="mono-text">{{ row.permissionCode }}</span>
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column prop="moduleName" label="业务模块" width="110" />
-        <el-table-column prop="bizType" label="bizType" width="135">
+        <el-table-column label="业务模块" width="90">
           <template #default="{ row }">
-            {{ row.bizType || "-" }}
+            {{ formatModuleName(row.moduleName) }}
           </template>
         </el-table-column>
-        <el-table-column prop="actionName" label="操作动作" min-width="155" show-overflow-tooltip />
-        <el-table-column prop="contractId" label="合同 ID" width="85" />
-        <el-table-column label="耗时" width="85">
+        <el-table-column label="业务类型" width="90">
           <template #default="{ row }">
-            {{ row.costMs !== undefined && row.costMs !== null ? `${row.costMs} ms` : "-" }}
+            {{ formatBizType(row.bizType) }}
           </template>
         </el-table-column>
-        <el-table-column label="结果" width="75">
+        <el-table-column prop="actionName" label="操作动作" min-width="135" show-overflow-tooltip />
+        <el-table-column prop="contractId" label="合同编号" width="80">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.contractId ? `#${row.contractId}` : "-" }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="耗时" width="76">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.costMs !== undefined && row.costMs !== null ? `${row.costMs} ms` : "-" }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="结果" width="70">
           <template #default="{ row }">
             <el-tag :type="row.success === 1 ? 'success' : 'danger'" size="small">
               {{ row.success === 1 ? "成功" : "失败" }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="80" fixed="right">
+        <el-table-column label="操作" width="68" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row as AuditLogItem)">
               详情
@@ -158,7 +215,7 @@ onMounted(() => {
         </el-table-column>
       </el-table>
 
-      <div class="pager">
+      <div class="table-pager">
         <el-pagination
           v-model:current-page="pageNum"
           v-model:page-size="pageSize"
@@ -172,18 +229,18 @@ onMounted(() => {
     <el-drawer v-model="detailVisible" title="审计日志明细" size="520px">
       <el-descriptions v-if="currentLog" :column="1" border>
         <el-descriptions-item label="操作时间">
-          {{ currentLog.createdAt }}
+          <span class="tabular-nums">{{ currentLog.createdAt }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="所属组织">
-          {{ currentLog.orgName || "-" }} (orgId: {{ currentLog.orgId ?? "-" }})
+          {{ currentLog.orgName || "-" }}
         </el-descriptions-item>
-        <el-descriptions-item label="Trace ID">
-          <span class="mono-text">{{ currentLog.traceId || "-" }}</span>
+        <el-descriptions-item label="链路追踪号">
+          <span class="mono-text break-all">{{ currentLog.traceId || "-" }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="操作人">
-          {{ currentLog.username || "-" }} (ID: {{ currentLog.userId ?? "-" }})
+          {{ currentLog.username || "-" }}
         </el-descriptions-item>
-        <el-descriptions-item label="角色">
+        <el-descriptions-item label="持有角色">
           <template v-if="currentLog.roleCodes && currentLog.roleCodes.length > 0">
             <StatusTag
               v-for="r in currentLog.roleCodes"
@@ -195,34 +252,34 @@ onMounted(() => {
           </template>
           <StatusTag v-else kind="role" :value="currentLog.roleCode" />
         </el-descriptions-item>
-        <el-descriptions-item label="权限码 (permissionCode)">
-          <span class="mono-text">{{ currentLog.permissionCode || "-" }}</span>
+        <el-descriptions-item label="权限标识">
+          <span class="mono-text break-all">{{ currentLog.permissionCode || "-" }}</span>
         </el-descriptions-item>
-        <el-descriptions-item label="业务类型 (bizType)">
-          {{ currentLog.bizType || "-" }}
+        <el-descriptions-item label="业务类型">
+          {{ formatBizType(currentLog.bizType) }}
         </el-descriptions-item>
         <el-descriptions-item label="业务模块 / 动作">
-          {{ currentLog.moduleName }} · {{ currentLog.actionName }}
+          {{ formatModuleName(currentLog.moduleName) }} · {{ currentLog.actionName }}
         </el-descriptions-item>
         <el-descriptions-item label="请求接口">
-          <span class="mono-text">{{ currentLog.requestMethod || "-" }} {{ currentLog.requestUri || "-" }}</span>
+          <span class="mono-text break-all">{{ currentLog.requestMethod || "-" }} {{ currentLog.requestUri || "-" }}</span>
         </el-descriptions-item>
-        <el-descriptions-item label="关联合同 ID">
-          {{ currentLog.contractId ?? "-" }}
+        <el-descriptions-item label="关联合同">
+          <span class="tabular-nums">{{ currentLog.contractId ? `#${currentLog.contractId}` : "-" }}</span>
         </el-descriptions-item>
-        <el-descriptions-item label="来源 IP / 耗时">
-          {{ currentLog.clientIp || "-" }} · {{ currentLog.costMs ?? "-" }} ms
+        <el-descriptions-item label="来源地址 / 耗时">
+          <span class="tabular-nums">{{ currentLog.clientIp || "-" }} · {{ currentLog.costMs ?? "-" }} ms</span>
         </el-descriptions-item>
-        <el-descriptions-item label="执行结果 / 状态码">
+        <el-descriptions-item label="执行结果">
           <el-tag :type="currentLog.success === 1 ? 'success' : 'danger'" size="small">
-            {{ currentLog.success === 1 ? "成功" : "失败" }} ({{ currentLog.responseCode ?? "-" }})
+            {{ currentLog.success === 1 ? "成功" : "失败" }}（{{ currentLog.responseCode ?? "-" }}）
           </el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="请求参数">
           <pre class="detail-pre">{{ currentLog.requestParams || "无" }}</pre>
         </el-descriptions-item>
         <el-descriptions-item v-if="currentLog.errorMessage" label="错误信息">
-          <pre class="detail-pre text-red-600">{{ currentLog.errorMessage }}</pre>
+          <pre class="detail-pre" style="color: var(--z-danger-fg)">{{ currentLog.errorMessage }}</pre>
         </el-descriptions-item>
       </el-descriptions>
     </el-drawer>
@@ -230,31 +287,7 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.toolbar-left {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 16px;
-}
-
-.mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
+.break-all {
   word-break: break-all;
 }
 
@@ -264,5 +297,6 @@ onMounted(() => {
   word-break: break-all;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
+  color: var(--z-ink-secondary);
 }
 </style>

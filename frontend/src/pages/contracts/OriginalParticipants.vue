@@ -7,6 +7,7 @@ import { getSealsApi } from "@@/apis/seals"
 import { downloadTemplateVersionApi } from "@@/apis/templates"
 import PdfPreviewer from "@@/components/PdfPreviewer/index.vue"
 import StatusTag from "@@/components/StatusTag/index.vue"
+import { resolvePublicAssetUrl } from "@@/utils/asset-url"
 import { copyToClipboard, formatShortHash } from "@@/utils/crypto"
 import { ArrowLeft, Edit, Promotion, Refresh, Stamp, View } from "@element-plus/icons-vue"
 import { useUserStore } from "@/pinia/stores/user"
@@ -113,9 +114,34 @@ async function openOriginalPreview() {
   }
 }
 
+/** 获取成员头像首字符占位符 */
+function getAvatarInitial(name?: string | null, username?: string | null): string {
+  return (name || username || "人").trim().slice(0, 1).toUpperCase()
+}
+
+/** 将印章类型枚举映射为中文标签 */
+function formatSealTypeLabel(sealType?: string | null): string {
+  const map: Record<string, string> = {
+    OFFICIAL: "企业公章",
+    CONTRACT: "合同专用章",
+    LEGAL_REP: "法人名章",
+    PERSONAL_SIGN: "手写签名章"
+  }
+  if (!sealType) {
+    return "印章"
+  }
+  return map[sealType.toUpperCase()] || "印章"
+}
+
 /** 点击人员行跳转到三级合同详情与修改历史页 */
 function goContractDetail(contractId: number) {
-  router.push(`/contracts/detail/${contractId}`)
+  router.push({
+    path: `/contracts/detail/${contractId}`,
+    query: {
+      from: "original",
+      templateId: templateId.value
+    }
+  })
 }
 
 /** 打开企业盖章弹窗 */
@@ -198,8 +224,8 @@ onMounted(() => {
     <div class="page-header">
       <div>
         <el-breadcrumb separator="/" class="mb-2">
-          <el-breadcrumb-item :to="{ path: '/contracts' }">
-            合同管理
+          <el-breadcrumb-item :to="{ path: '/contracts/originals' }">
+            原件管理
           </el-breadcrumb-item>
           <el-breadcrumb-item>{{ originalSummary?.templateName || `原件 #${templateId}` }}</el-breadcrumb-item>
         </el-breadcrumb>
@@ -211,8 +237,8 @@ onMounted(() => {
         </p>
       </div>
       <div class="header-actions">
-        <el-button :icon="ArrowLeft" @click="router.push('/contracts')">
-          返回合同管理
+        <el-button :icon="ArrowLeft" @click="router.push('/contracts/originals')">
+          返回原件管理
         </el-button>
         <el-button
           v-if="originalSummary?.latestPublishedVersionId"
@@ -280,23 +306,25 @@ onMounted(() => {
       :title="`加载人员明细异常：${loadError}`"
     />
 
-    <el-card shadow="never">
-      <div class="toolbar">
-        <el-input
-          v-model="keyword"
-          placeholder="搜索姓名 / 账号 / 工号 / 部门 / 合同编号"
-          clearable
-          style="width: 300px"
-        />
-        <el-select v-model="statusFilter" placeholder="合同状态" clearable style="width: 160px">
-          <el-option label="草稿" value="DRAFT" />
-          <el-option label="待企业盖章" value="PENDING_SEAL" />
-          <el-option label="待员工签署" value="PENDING_EMPLOYEE_SIGN" />
-          <el-option label="已上链存证" value="ON_CHAIN" />
-          <el-option label="已拒签" value="REJECTED" />
-          <el-option label="已过期" value="EXPIRED" />
-          <el-option label="已撤销" value="REVOKED" />
-        </el-select>
+    <el-card shadow="never" class="table-flush-card">
+      <div class="toolbar-top">
+        <div class="toolbar-filters">
+          <el-input
+            v-model="keyword"
+            placeholder="搜索姓名 / 账号 / 工号 / 部门 / 合同编号"
+            clearable
+            class="toolbar-input"
+          />
+          <el-select v-model="statusFilter" placeholder="合同状态" clearable class="toolbar-select">
+            <el-option label="草稿" value="DRAFT" />
+            <el-option label="待企业盖章" value="PENDING_SEAL" />
+            <el-option label="待员工签署" value="PENDING_EMPLOYEE_SIGN" />
+            <el-option label="已上链存证" value="ON_CHAIN" />
+            <el-option label="已拒签" value="REJECTED" />
+            <el-option label="已过期" value="EXPIRED" />
+            <el-option label="已撤销" value="REVOKED" />
+          </el-select>
+        </div>
         <el-button :icon="Refresh" :loading="loading" @click="loadData">
           刷新
         </el-button>
@@ -305,59 +333,66 @@ onMounted(() => {
       <el-table
         v-loading="loading"
         :data="filteredParticipants"
-        stripe
+        class="participants-table"
         empty-text="该合同原件下暂无签署人员"
         @row-click="(row: OriginalParticipantItem) => goContractDetail(row.contractId)"
       >
-        <el-table-column label="成员姓名" width="130">
+        <el-table-column label="成员姓名" min-width="200">
           <template #default="{ row }">
-            <span class="person-name">{{ row.employeeName || row.employeeUsername || "-" }}</span>
+            <div class="person-cell">
+              <el-avatar
+                :size="30"
+                :src="resolvePublicAssetUrl(row.employeeAvatarUrl) || undefined"
+                class="person-avatar"
+              >
+                {{ getAvatarInitial(row.employeeName, row.employeeUsername) }}
+              </el-avatar>
+              <div class="person-info">
+                <span class="person-name">{{ row.employeeName || row.employeeUsername || "-" }}</span>
+                <span v-if="row.employeeUsername" class="person-username">@{{ row.employeeUsername }}</span>
+              </div>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column prop="employeeUsername" label="账号" width="130">
-          <template #default="{ row }">
-            {{ row.employeeUsername || "-" }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="employeeNo" label="工号" width="110">
+        <el-table-column prop="employeeNo" label="工号" width="105">
           <template #default="{ row }">
             {{ row.employeeNo || "-" }}
           </template>
         </el-table-column>
-        <el-table-column prop="deptName" label="部门" width="130">
+        <el-table-column prop="deptName" label="部门" min-width="120">
           <template #default="{ row }">
             {{ row.deptName || "-" }}
           </template>
         </el-table-column>
-        <el-table-column label="合同编号" width="180">
+        <el-table-column label="合同编号" min-width="175">
           <template #default="{ row }">
             <span class="mono-text">{{ row.contractNo }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="125">
+        <el-table-column label="状态" width="120">
           <template #default="{ row }">
             <StatusTag kind="contract" :value="row.status" />
           </template>
         </el-table-column>
-        <el-table-column label="存证状态" width="115">
+        <el-table-column label="存证状态" width="110">
           <template #default="{ row }">
             <StatusTag v-if="row.chainStatus" kind="evidence" :value="row.chainStatus" />
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column label="版本" width="70">
+        <el-table-column label="版本" width="65">
           <template #default="{ row }">
             v{{ row.currentVersionNo ?? 1 }}
           </template>
         </el-table-column>
-        <el-table-column label="变更次数" width="90">
+        <el-table-column label="变更次数" width="85">
           <template #default="{ row }">
             {{ row.amendmentCount ?? 0 }} 次
           </template>
         </el-table-column>
         <el-table-column label="更新时间" width="165">
           <template #default="{ row }">
-            {{ row.updatedAt || row.createdAt || "-" }}
+            <span class="tabular-nums">{{ row.updatedAt || row.createdAt || "-" }}</span>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="220" fixed="right">
@@ -415,7 +450,7 @@ onMounted(() => {
             <el-option
               v-for="seal in seals"
               :key="seal.id"
-              :label="`${seal.sealName} (${seal.sealType || '印章'})`"
+              :label="`${seal.sealName}（${formatSealTypeLabel(seal.sealType)}）`"
               :value="seal.id"
             />
           </el-select>
@@ -490,18 +525,44 @@ onMounted(() => {
   }
 }
 
-.toolbar {
+.person-cell {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 10px;
-  margin-bottom: 16px;
+  min-width: 0;
+}
+
+.person-avatar {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  background-color: var(--z-avatar-bg);
+  color: var(--z-avatar-fg);
+}
+
+.person-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
 }
 
 .person-name {
   font-weight: 600;
   color: var(--z-ink);
   cursor: pointer;
+}
+
+.person-username {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--z-ink-muted);
+}
+
+:deep(.participants-table) {
+  tbody tr {
+    cursor: pointer;
+  }
 }
 
 .muted-text {

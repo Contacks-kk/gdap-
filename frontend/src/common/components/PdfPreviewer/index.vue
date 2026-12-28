@@ -278,18 +278,38 @@ onBeforeUnmount(() => {
       </div>
       <div class="pdf-controls">
         <el-button-group size="small">
-          <el-button :icon="ArrowLeft" :disabled="currentPage <= 1 || totalPages === 0" @click="prevPage" />
+          <el-button
+            :icon="ArrowLeft"
+            aria-label="上一页"
+            :disabled="currentPage <= 1 || totalPages === 0"
+            @click="prevPage"
+          />
           <el-button disabled>
             {{ totalPages > 0 ? `${currentPage} / ${totalPages}` : "0 / 0" }}
           </el-button>
-          <el-button :icon="ArrowRight" :disabled="currentPage >= totalPages || totalPages === 0" @click="nextPage" />
+          <el-button
+            :icon="ArrowRight"
+            aria-label="下一页"
+            :disabled="currentPage >= totalPages || totalPages === 0"
+            @click="nextPage"
+          />
         </el-button-group>
         <el-button-group size="small">
-          <el-button :icon="ZoomOut" :disabled="totalPages === 0" @click="adjustScale(-0.15)" />
+          <el-button
+            :icon="ZoomOut"
+            aria-label="缩小"
+            :disabled="totalPages === 0"
+            @click="adjustScale(-0.15)"
+          />
           <el-button disabled>
             {{ Math.round(scale * 100) }}%
           </el-button>
-          <el-button :icon="ZoomIn" :disabled="totalPages === 0" @click="adjustScale(0.15)" />
+          <el-button
+            :icon="ZoomIn"
+            aria-label="放大"
+            :disabled="totalPages === 0"
+            @click="adjustScale(0.15)"
+          />
         </el-button-group>
       </div>
     </div>
@@ -327,10 +347,10 @@ onBeforeUnmount(() => {
 .pdf-previewer {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--el-border-color);
-  border-radius: 8px;
+  border: 1px solid var(--z-border);
+  border-radius: var(--z-radius);
   overflow: hidden;
-  background-color: var(--el-bg-color);
+  background-color: var(--z-surface);
   height: 100%;
 }
 
@@ -341,17 +361,24 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 8px;
   padding: 10px 14px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
-  background-color: var(--el-fill-color-light);
+  border-bottom: 1px solid var(--z-border);
+  background-color: var(--z-table-head-bg);
 }
 
 .pdf-title {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
-  color: var(--el-text-color-primary);
+  color: var(--z-ink);
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .pdf-controls {
@@ -369,7 +396,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   align-items: flex-start;
   padding: 18px;
-  background-color: #f1f5f9;
+  background-color: var(--z-canvas-bg);
 }
 
 .pdf-page-stage {
@@ -381,7 +408,8 @@ onBeforeUnmount(() => {
 
 .pdf-canvas {
   display: block;
-  background-color: #ffffff;
+  background-color: var(--z-paper-bg);
+  border: 1px solid var(--z-paper-border);
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
   border-radius: 4px;
   max-width: 100%;

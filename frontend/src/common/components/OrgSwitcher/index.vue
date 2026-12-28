@@ -11,15 +11,18 @@ import {
   OfficeBuilding,
   Plus,
   Star,
-  StarFilled
+  StarFilled,
+  User
 } from "@element-plus/icons-vue"
 import { useUserStore } from "@/pinia/stores/user"
 
+const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
+const switchingPersonal = ref(false)
 const switchingOrgId = ref<number | null>(null)
-const pinningOrgId = ref<number | null>(null)
+const pinningKey = ref<"PERSONAL" | number | null>(null)
 
 const createDialogVisible = ref(false)
 const createSubmitting = ref(false)
@@ -35,19 +38,88 @@ const createForm = reactive<CreateOrganizationPayload>({
 const joinDialogVisible = ref(false)
 const inviteInput = ref("")
 
+const isInPersonalMode = computed(() => {
+  return !userStore.hasActiveOrg
+})
+
+const isPersonalDefault = computed(() => {
+  return userStore.defaultWorkspaceType === "PERSONAL"
+})
+
+const ROLE_LABEL_MAP: Record<string, string> = {
+  ORG_OWNER: "组织所有者",
+  ORG_ADMIN: "组织管理员",
+  HR_MANAGER: "HR 主管",
+  HR_OPERATOR: "HR 经办",
+  LEGAL_REVIEWER: "法务审核",
+  ADMIN_HR: "企业 HR 管理员",
+  EMPLOYEE: "组织员工",
+  VERIFIER: "外部验真用户"
+}
+
 const displayOrgName = computed(() => {
   if (userStore.hasActiveOrg) {
-    return userStore.currentOrgName || userStore.currentOrgSummary?.orgName || `组织 #${userStore.currentOrgId}`
+    return userStore.currentOrgName || userStore.currentOrgSummary?.orgName || "当前组织"
   }
-  return "个人工作台"
+  return "个人空间"
 })
+
+/** 将组织成员角色代码映射为中文展示名称，避免暴露内部枚举 */
+function formatOrgRoleLabel(org: OrgSummaryItem): string {
+  if (org.roleNames && org.roleNames.length > 0) {
+    return org.roleNames.join(" / ")
+  }
+  if (org.roleCodes && org.roleCodes.length > 0) {
+    return org.roleCodes.map(code => ROLE_LABEL_MAP[code] || code).join(" / ")
+  }
+  return "组织成员"
+}
 
 const displayRoleLabel = computed(() => {
   if (!userStore.hasActiveOrg) {
-    return "全局个人态"
+    return "个人签约"
   }
   return userStore.primaryRoleName || "成员"
 })
+
+/** 判断指定组织是否为当前默认登录工作空间 */
+function isOrgDefault(org: OrgSummaryItem): boolean {
+  return userStore.defaultWorkspaceType !== "PERSONAL" && userStore.defaultOrgId === org.orgId
+}
+
+/** 切换至个人签约工作空间 */
+async function handleSelectPersonal() {
+  if (isInPersonalMode.value && route.path.startsWith("/personal/contracts")) {
+    return
+  }
+
+  switchingPersonal.value = true
+  try {
+    await userStore.enterPersonalWorkspace({
+      targetPath: "/personal/contracts"
+    })
+    ElMessage.success("已切换至「个人空间（个人签约）」")
+  } catch {
+    // 错误已由拦截器提示
+  } finally {
+    switchingPersonal.value = false
+  }
+}
+
+/** 设置或取消默认登录个人空间 */
+async function handleToggleDefaultPersonal() {
+  const nextType = isPersonalDefault.value ? "ORG" : "PERSONAL"
+  const nextOrgId = nextType === "ORG" ? (userStore.defaultOrgId ?? null) : undefined
+  pinningKey.value = "PERSONAL"
+  try {
+    await userStore.setDefaultWorkspace(nextType, nextOrgId)
+    ElMessage.success(nextType === "PERSONAL" ? "已将「个人空间」设为默认登录空间" : "已取消默认登录个人空间")
+  } catch {
+    // 错误已由拦截器提示
+  } finally {
+    pinningKey.value = null
+  }
+}
 
 /** 切换至选中的工作组织 */
 async function handleSelectOrg(org: OrgSummaryItem) {
@@ -68,15 +140,15 @@ async function handleSelectOrg(org: OrgSummaryItem) {
 
 /** 设置或取消默认登录组织 */
 async function handleToggleDefaultOrg(org: OrgSummaryItem) {
-  const nextDefault = userStore.defaultOrgId === org.orgId ? null : org.orgId
-  pinningOrgId.value = org.orgId
+  const nextDefault = isOrgDefault(org) ? null : org.orgId
+  pinningKey.value = org.orgId
   try {
-    await userStore.setDefaultOrg(nextDefault)
+    await userStore.setDefaultWorkspace("ORG", nextDefault)
     ElMessage.success(nextDefault ? `已将「${org.orgName}」设为默认登录组织` : "已取消默认登录组织")
   } catch {
     // 错误已由拦截器提示
   } finally {
-    pinningOrgId.value = null
+    pinningKey.value = null
   }
 }
 
@@ -153,18 +225,21 @@ function handleJoinByInvite() {
 <template>
   <div class="org-switcher-wrap">
     <el-dropdown trigger="click" placement="bottom-start" popper-class="org-switcher-popper">
-      <button type="button" class="org-trigger">
+      <button type="button" class="org-trigger" aria-label="切换工作空间">
         <img
-          v-if="userStore.currentOrgLogoUrl"
+          v-if="userStore.hasActiveOrg && userStore.currentOrgLogoUrl"
           :src="userStore.currentOrgLogoUrl"
           alt="Logo"
           class="org-logo-mini"
         >
+        <el-icon v-else-if="isInPersonalMode" class="org-icon">
+          <User />
+        </el-icon>
         <el-icon v-else class="org-icon">
           <OfficeBuilding />
         </el-icon>
         <span class="org-name">{{ displayOrgName }}</span>
-        <el-tag size="small" :type="userStore.hasActiveOrg ? 'primary' : 'info'" effect="plain">
+        <el-tag size="small" :type="userStore.hasActiveOrg ? 'primary' : 'warning'" effect="plain">
           {{ displayRoleLabel }}
         </el-tag>
         <el-icon class="arrow-icon">
@@ -175,9 +250,59 @@ function handleJoinByInvite() {
       <template #dropdown>
         <div class="switcher-panel">
           <div class="switcher-header">
-            <span>切换工作组织</span>
+            <span>切换工作空间</span>
             <span class="count-tip">{{ userStore.activeOrgs.length }} 个活跃组织</span>
           </div>
+
+          <div class="personal-row-wrap">
+            <div
+              class="org-item personal-item"
+              :class="{ 'is-active': isInPersonalMode }"
+            >
+              <button
+                type="button"
+                class="org-item-main"
+                @click="handleSelectPersonal"
+              >
+                <div class="org-item-title">
+                  <el-icon class="personal-icon" :size="15">
+                    <User />
+                  </el-icon>
+                  <span class="text-ellipsis">个人空间（个人签约）</span>
+                </div>
+                <div class="org-item-sub">
+                  <span>独立于组织 · 点对点签约</span>
+                  <span v-if="isPersonalDefault" class="default-hint">默认</span>
+                </div>
+              </button>
+
+              <div class="org-item-actions">
+                <el-tooltip
+                  :content="isPersonalDefault ? '取消默认登录个人空间' : '设为默认登录个人空间'"
+                  placement="top"
+                >
+                  <el-button
+                    link
+                    size="small"
+                    :loading="pinningKey === 'PERSONAL'"
+                    :aria-label="isPersonalDefault ? '取消默认登录个人空间' : '设为默认登录个人空间'"
+                    @click.stop="handleToggleDefaultPersonal"
+                  >
+                    <el-icon :color="isPersonalDefault ? 'var(--z-warn-dot)' : 'var(--z-ink-muted)'">
+                      <StarFilled v-if="isPersonalDefault" />
+                      <Star v-else />
+                    </el-icon>
+                  </el-button>
+                </el-tooltip>
+                <el-icon v-if="isInPersonalMode" color="var(--z-brand)" :size="14">
+                  <Check />
+                </el-icon>
+                <el-icon v-else-if="switchingPersonal" class="is-loading" :size="14" />
+              </div>
+            </div>
+          </div>
+
+          <div class="switcher-divider" />
 
           <div v-if="userStore.activeOrgs.length === 0" class="empty-orgs">
             当前暂无活跃组织，可创建新组织或通过邀请码加入
@@ -189,9 +314,12 @@ function handleJoinByInvite() {
               :key="org.orgId"
               class="org-item"
               :class="{ 'is-active': org.orgId === userStore.currentOrgId }"
-              @click="handleSelectOrg(org)"
             >
-              <div class="org-item-main">
+              <button
+                type="button"
+                class="org-item-main"
+                @click="handleSelectOrg(org)"
+              >
                 <div class="org-item-title">
                   <img
                     v-if="org.logoUrl"
@@ -208,24 +336,25 @@ function handleJoinByInvite() {
                   />
                 </div>
                 <div class="org-item-sub">
-                  <span>{{ (org.roleNames && org.roleNames.join(" / ")) || (org.roleCodes && org.roleCodes.join(" / ")) || "组织成员" }}</span>
-                  <span v-if="org.orgId === userStore.defaultOrgId" class="default-hint">默认</span>
+                  <span>{{ formatOrgRoleLabel(org) }}</span>
+                  <span v-if="isOrgDefault(org)" class="default-hint">默认</span>
                 </div>
-              </div>
+              </button>
 
               <div class="org-item-actions">
                 <el-tooltip
-                  :content="org.orgId === userStore.defaultOrgId ? '取消默认登录组织' : '设为默认登录组织'"
+                  :content="isOrgDefault(org) ? '取消默认登录组织' : '设为默认登录组织'"
                   placement="top"
                 >
                   <el-button
                     link
                     size="small"
-                    :loading="pinningOrgId === org.orgId"
+                    :loading="pinningKey === org.orgId"
+                    :aria-label="isOrgDefault(org) ? `取消将${org.orgName}设为默认登录组织` : `将${org.orgName}设为默认登录组织`"
                     @click.stop="handleToggleDefaultOrg(org)"
                   >
-                    <el-icon :color="org.orgId === userStore.defaultOrgId ? '#f59e0b' : '#94a3b8'">
-                      <StarFilled v-if="org.orgId === userStore.defaultOrgId" />
+                    <el-icon :color="isOrgDefault(org) ? 'var(--z-warn-dot)' : 'var(--z-ink-muted)'">
+                      <StarFilled v-if="isOrgDefault(org)" />
                       <Star v-else />
                     </el-icon>
                   </el-button>
@@ -261,8 +390,8 @@ function handleJoinByInvite() {
         type="info"
         :closable="false"
         show-icon
-        class="mb-3"
-        title="创建完成后，您的账号将自动成为该组织的 ORG_OWNER（组织所有者）。"
+        class="dialog-alert"
+        title="创建完成后，您的账号将自动成为该组织的「组织所有者」。"
       />
       <el-form label-width="120px">
         <el-form-item label="组织名称" required>
@@ -299,7 +428,7 @@ function handleJoinByInvite() {
         <el-form-item label="邀请码或邀请链接" required>
           <el-input
             v-model="inviteInput"
-            placeholder="粘贴邀请 token 或完整 /invite/xxx 链接"
+            placeholder="粘贴邀请码或完整邀请链接"
             clearable
             @keyup.enter="handleJoinByInvite"
           />
@@ -342,6 +471,11 @@ function handleJoinByInvite() {
     border-color: var(--z-accent-border);
     background-color: var(--z-accent-soft);
   }
+
+  &:focus-visible {
+    outline: 2px solid var(--z-brand);
+    outline-offset: 2px;
+  }
 }
 
 .org-icon {
@@ -381,6 +515,7 @@ function handleJoinByInvite() {
 
 .switcher-panel {
   width: 310px;
+  max-width: calc(100vw - 24px);
   padding: 8px 0;
 }
 
@@ -391,8 +526,8 @@ function handleJoinByInvite() {
   padding: 4px 14px 8px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--el-text-color-secondary);
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  color: var(--z-ink-muted);
+  border-bottom: 1px solid var(--z-border);
 }
 
 .count-tip {
@@ -403,8 +538,23 @@ function handleJoinByInvite() {
   padding: 18px 14px;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--el-text-color-secondary);
+  color: var(--z-ink-muted);
   text-align: center;
+}
+
+.personal-row-wrap {
+  padding: 6px 6px 4px;
+}
+
+.personal-icon {
+  color: var(--z-brand);
+  flex-shrink: 0;
+}
+
+.switcher-divider {
+  height: 1px;
+  margin: 2px 12px 4px;
+  background-color: var(--z-border);
 }
 
 .org-list {
@@ -419,12 +569,11 @@ function handleJoinByInvite() {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 10px;
-  border-radius: 6px;
-  cursor: pointer;
+  border-radius: var(--z-radius-sm);
   transition: background-color 0.15s;
 
   &:hover {
-    background-color: var(--el-fill-color-light);
+    background-color: var(--z-muted);
   }
 
   &.is-active {
@@ -435,6 +584,19 @@ function handleJoinByInvite() {
 .org-item-main {
   flex: 1;
   min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 4px;
+
+  &:focus-visible {
+    outline: 2px solid var(--z-brand);
+    outline-offset: 2px;
+  }
 }
 
 .org-item-title {
@@ -443,7 +605,7 @@ function handleJoinByInvite() {
   gap: 6px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--el-text-color-primary);
+  color: var(--z-ink);
 }
 
 .text-ellipsis {
@@ -466,11 +628,11 @@ function handleJoinByInvite() {
   align-items: center;
   gap: 6px;
   font-size: 11px;
-  color: var(--el-text-color-secondary);
+  color: var(--z-ink-muted);
 }
 
 .default-hint {
-  color: #d97706;
+  color: var(--z-warn-fg);
   font-weight: 600;
 }
 
@@ -482,7 +644,7 @@ function handleJoinByInvite() {
 }
 
 .switcher-footer {
-  border-top: 1px solid var(--el-border-color-lighter);
+  border-top: 1px solid var(--z-border);
   margin-top: 4px;
   padding: 6px 6px 0;
   display: flex;
@@ -497,16 +659,25 @@ function handleJoinByInvite() {
   width: 100%;
   padding: 8px 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--z-radius-sm);
   background: transparent;
-  color: var(--el-text-color-regular);
+  color: var(--z-ink-secondary);
   font-size: 13px;
   cursor: pointer;
   text-align: left;
 
   &:hover {
-    background-color: var(--el-fill-color-light);
-    color: var(--el-color-primary);
+    background-color: var(--z-accent-soft);
+    color: var(--z-accent-text);
   }
+
+  &:focus-visible {
+    outline: 2px solid var(--z-brand);
+    outline-offset: -2px;
+  }
+}
+
+.dialog-alert {
+  margin-bottom: 12px;
 }
 </style>

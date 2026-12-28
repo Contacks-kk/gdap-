@@ -5,11 +5,17 @@ const show = ref(false)
 </script>
 
 <template>
-  <div class="handle-button" @click="show = true">
+  <button
+    type="button"
+    class="handle-button"
+    aria-label="打开界面设置面板"
+    :aria-expanded="show"
+    @click="show = true"
+  >
     <el-icon :size="20">
       <Setting />
     </el-icon>
-  </div>
+  </button>
   <el-drawer v-model="show" size="300px" :with-header="false">
     <slot />
   </el-drawer>
@@ -19,6 +25,7 @@ const show = ref(false)
 .handle-button {
   width: 40px;
   height: 48px;
+  border: none;
   background-color: var(--v3-rightpanel-button-bg-color);
   position: fixed;
   top: 45%;

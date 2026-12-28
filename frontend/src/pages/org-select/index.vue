@@ -3,13 +3,24 @@ import type { CreateOrganizationPayload } from "@@/apis/org"
 import type { OrgSummaryItem } from "@@/types/domain"
 import { createOrganizationApi } from "@@/apis/org"
 import { resolvePublicAssetUrl } from "@@/utils/asset-url"
-import { Clock, Key, OfficeBuilding, Plus, Refresh, Right, StarFilled, SwitchButton } from "@element-plus/icons-vue"
+import {
+  Clock,
+  Key,
+  OfficeBuilding,
+  Plus,
+  Refresh,
+  Right,
+  StarFilled,
+  SwitchButton,
+  User
+} from "@element-plus/icons-vue"
 import { useUserStore } from "@/pinia/stores/user"
 
 const router = useRouter()
 const userStore = useUserStore()
 
 const loading = ref(false)
+const enteringPersonal = ref(false)
 const enteringOrgId = ref<number | null>(null)
 const setAsDefault = ref(false)
 
@@ -27,6 +38,28 @@ const createForm = reactive<CreateOrganizationPayload>({
 const joinDialogVisible = ref(false)
 const inviteInput = ref("")
 
+const ROLE_CODE_LABELS: Record<string, string> = {
+  ORG_OWNER: "组织所有者",
+  ORG_ADMIN: "组织管理员",
+  HR_MANAGER: "HR 主管",
+  HR_OPERATOR: "HR 经办",
+  LEGAL_REVIEWER: "法务审核",
+  ADMIN_HR: "企业 HR 管理员",
+  EMPLOYEE: "普通员工",
+  VERIFIER: "外部验真用户"
+}
+
+/** 汇总组织角色中文展示名称 */
+function resolveOrgRoleLabels(roleNames?: string[] | null, roleCodes?: string[] | null) {
+  if (roleNames && roleNames.length > 0) {
+    return roleNames
+  }
+  if (roleCodes && roleCodes.length > 0) {
+    return roleCodes.map(code => ROLE_CODE_LABELS[code] || code)
+  }
+  return []
+}
+
 /** 刷新当前用户的活跃与历史组织清单 */
 async function refreshOrgs() {
   loading.value = true
@@ -39,12 +72,31 @@ async function refreshOrgs() {
   }
 }
 
-/** 进入指定组织并在勾选时设为下次默认登录组织 */
+/** 进入个人签约空间并在勾选时设为下次默认登录空间 */
+async function handleEnterPersonalSpace() {
+  enteringPersonal.value = true
+  try {
+    if (setAsDefault.value) {
+      await userStore.setDefaultWorkspace("PERSONAL")
+    }
+
+    await userStore.enterPersonalWorkspace({
+      targetPath: "/personal/contracts"
+    })
+    ElMessage.success("已进入个人签约空间")
+  } catch {
+    // 拦截器已提示错误
+  } finally {
+    enteringPersonal.value = false
+  }
+}
+
+/** 进入指定组织并在勾选时设为下次默认登录工作空间 */
 async function handleEnterOrg(org: OrgSummaryItem) {
   enteringOrgId.value = org.orgId
   try {
     if (setAsDefault.value) {
-      await userStore.setDefaultOrg(org.orgId)
+      await userStore.setDefaultWorkspace("ORG", org.orgId)
     }
 
     await userStore.switchOrg(org.orgId, {
@@ -82,7 +134,7 @@ async function submitCreateOrg() {
     const newOrgId = res.data?.orgId || res.data?.id
     if (newOrgId) {
       if (setAsDefault.value) {
-        await userStore.setDefaultOrg(newOrgId)
+        await userStore.setDefaultWorkspace("ORG", newOrgId)
       }
       await userStore.switchOrg(newOrgId, {
         replace: true
@@ -141,7 +193,7 @@ onMounted(() => {
         <el-icon color="var(--z-brand)" :size="20">
           <OfficeBuilding />
         </el-icon>
-        <span>选择工作组织</span>
+        <span>工作空间选择</span>
       </div>
       <div class="topbar-right">
         <span class="user-greeting">当前账号：{{ userStore.realName || userStore.username }}</span>
@@ -158,22 +210,77 @@ onMounted(() => {
       <div class="header-row">
         <div>
           <h1 class="page-title">
-            请选择本次标签页要进入的组织空间
+            选择本次要进入的工作空间
           </h1>
           <p class="page-desc">
-            每个浏览器标签页独立维护 X-Org-Id 上下文，互不串扰；也可直接进入个人验真工作台或查看历史离职存档。
+            每个浏览器标签页独立维护工作空间上下文（个人签约空间或组织工作台），互不串扰；也可查阅历史组织存档。
           </p>
         </div>
         <el-checkbox v-model="setAsDefault" border>
-          设为下次默认登录组织
+          设为下次默认登录空间
         </el-checkbox>
       </div>
 
       <div v-loading="loading" class="org-grid">
         <el-card
+          shadow="never"
+          class="org-card personal-space-card"
+          :class="{ 'is-current': !userStore.hasActiveOrg && userStore.workspaceMode === 'PERSONAL' }"
+        >
+          <div class="org-card-top">
+            <div class="org-card-title-row">
+              <span class="personal-badge-icon">
+                <el-icon :size="15">
+                  <User />
+                </el-icon>
+              </span>
+              <span class="org-card-name">个人签约空间</span>
+              <el-tag
+                v-if="userStore.defaultWorkspaceType === 'PERSONAL'"
+                type="warning"
+                size="small"
+                effect="plain"
+              >
+                <el-icon class="mr-1">
+                  <StarFilled />
+                </el-icon>默认
+              </el-tag>
+            </div>
+            <el-tag size="small" type="primary" effect="plain">
+              个人签约空间
+            </el-tag>
+          </div>
+
+          <div class="org-card-meta">
+            <div>独立于任何企业或组织工作台</div>
+            <div>适用于房屋租赁、借款、买卖交易与个人劳务等点对点签约场景</div>
+            <div class="role-tags">
+              <el-tag size="small" effect="light" type="warning">
+                甲乙双方手写签署
+              </el-tag>
+              <el-tag size="small" effect="light" type="info">
+                链上存证
+              </el-tag>
+            </div>
+          </div>
+
+          <div class="org-card-footer">
+            <el-button
+              type="primary"
+              class="w-full"
+              :icon="Right"
+              :loading="enteringPersonal"
+              @click="handleEnterPersonalSpace"
+            >
+              进入个人签约空间
+            </el-button>
+          </div>
+        </el-card>
+
+        <el-card
           v-for="org in userStore.activeOrgs"
           :key="org.orgId"
-          shadow="hover"
+          shadow="never"
           class="org-card"
           :class="{ 'is-current': org.orgId === userStore.currentOrgId }"
         >
@@ -186,7 +293,12 @@ onMounted(() => {
                 class="org-card-logo"
               >
               <span class="org-card-name">{{ org.orgName }}</span>
-              <el-tag v-if="org.orgId === userStore.defaultOrgId" type="warning" size="small" effect="plain">
+              <el-tag
+                v-if="userStore.defaultWorkspaceType !== 'PERSONAL' && org.orgId === userStore.defaultOrgId"
+                type="warning"
+                size="small"
+                effect="plain"
+              >
                 <el-icon class="mr-1">
                   <StarFilled />
                 </el-icon>默认
@@ -204,16 +316,16 @@ onMounted(() => {
           </div>
 
           <div class="org-card-meta">
-            <div>组织 ID：#{{ org.orgId }}</div>
+            <div>组织工作台</div>
             <div v-if="org.unifiedSocialCreditCode">
-              信用代码：{{ org.unifiedSocialCreditCode }}
+              信用代码：<span class="mono-text">{{ org.unifiedSocialCreditCode }}</span>
             </div>
             <div v-if="org.deptName">
               所在部门：{{ org.deptName }}
             </div>
             <div class="role-tags">
               <el-tag
-                v-for="rName in (org.roleNames?.length ? org.roleNames : org.roleCodes || [])"
+                v-for="rName in resolveOrgRoleLabels(org.roleNames, org.roleCodes)"
                 :key="rName"
                 size="small"
                 effect="light"
@@ -231,12 +343,12 @@ onMounted(() => {
               :loading="enteringOrgId === org.orgId"
               @click="handleEnterOrg(org)"
             >
-              进入该组织
+              进入组织工作台
             </el-button>
           </div>
         </el-card>
 
-        <el-card shadow="never" class="action-card" @click="createDialogVisible = true">
+        <button type="button" class="action-card" @click="createDialogVisible = true">
           <el-icon :size="28" color="var(--z-brand)">
             <Plus />
           </el-icon>
@@ -244,11 +356,11 @@ onMounted(() => {
             创建新组织
           </div>
           <div class="action-desc">
-            创建企业主体并自动成为 ORG_OWNER
+            创建企业主体并自动成为组织所有者
           </div>
-        </el-card>
+        </button>
 
-        <el-card shadow="never" class="action-card" @click="joinDialogVisible = true">
+        <button type="button" class="action-card" @click="joinDialogVisible = true">
           <el-icon :size="26" color="var(--z-ink-secondary)">
             <Key />
           </el-icon>
@@ -258,7 +370,7 @@ onMounted(() => {
           <div class="action-desc">
             粘贴邀请码或邀请链接加入已有组织
           </div>
-        </el-card>
+        </button>
       </div>
 
       <div class="bottom-links">
@@ -403,11 +515,34 @@ onMounted(() => {
   border-radius: var(--z-radius);
   border: 1px solid var(--z-border);
   background-color: var(--z-surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover {
+    border-color: var(--z-border-strong);
+  }
 
   &.is-current {
     border-color: var(--z-brand);
-    box-shadow: 0 0 0 1px var(--z-brand) !important;
+    box-shadow: 0 0 0 1px var(--z-brand);
   }
+}
+
+.personal-space-card {
+  border-color: var(--z-accent-border);
+  background-color: var(--z-drawer-head-tint);
+}
+
+.personal-badge-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  color: var(--z-brand);
+  background-color: var(--z-accent-soft);
+  border: 1px solid var(--z-accent-border);
+  flex-shrink: 0;
 }
 
 .org-card-top {
@@ -461,27 +596,33 @@ onMounted(() => {
 }
 
 .action-card {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  padding: 24px 18px;
   border-radius: var(--z-radius);
   border: 1px dashed var(--z-border-strong);
   background-color: transparent;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 8px;
   text-align: center;
   min-height: 196px;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 
   &:hover {
     border-color: var(--z-brand);
     background-color: var(--z-accent-soft);
   }
 
-  :deep(.el-card__body) {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
+  &:focus-visible {
+    outline: none;
+    border-color: var(--z-brand);
+    background-color: var(--z-accent-soft);
+    box-shadow: 0 0 0 3px var(--z-focus-ring);
   }
 }
 

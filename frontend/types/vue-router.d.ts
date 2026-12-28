@@ -37,6 +37,10 @@ declare module "vue-router" {
      */
     requiresOrg?: boolean
     /**
+     * @description 仅在个人空间（无活跃组织）的侧边栏展示，仍允许通过 URL 直接访问
+     */
+    personalOnly?: boolean
+    /**
      * @description 默认 true，如果设置为 false，则不会在面包屑中显示
      */
     breadcrumb?: boolean

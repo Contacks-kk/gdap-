@@ -28,6 +28,7 @@ public class SysUser {
     private String avatarObjectKey;
     private String signatureImagePath;
     private Long defaultOrgId;
+    private String defaultWorkspaceType;
     private Long lastActiveOrgId;
     private Integer isVerifierEnabled;
     private Integer status;

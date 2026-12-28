@@ -3,6 +3,7 @@ import type {
   ContractDetailPayload,
   ContractItem,
   ContractOriginalSummaryItem,
+  ContractSignerPairItem,
   ContractStatus,
   ContractTimelineItem,
   ContractVersionItem,
@@ -79,6 +80,22 @@ export interface BatchLaunchContractsPayload {
   remark?: string
   autoSubmit?: boolean
   items: BatchLaunchEmployeeItem[]
+}
+
+/** 按（模板原件 × 签约人）扁平分页查询签约记录列表 */
+export function getContractSignerPairsApi(params?: {
+  keyword?: string
+  status?: string
+  templateId?: number | string
+  pageNum?: number
+  pageSize?: number
+}) {
+  return request<ApiResponseData<PageResult<ContractSignerPairItem>>>({
+    url: "/contracts/signer-pairs",
+    method: "get",
+    params,
+    silentError: true
+  })
 }
 
 /** 按合同原件聚合查询合同管理一级列表（支持历史离职组织只读透传 X-Org-Id） */

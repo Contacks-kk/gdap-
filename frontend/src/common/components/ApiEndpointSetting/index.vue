@@ -40,7 +40,7 @@ function handleReset() {
 <template>
   <div class="api-endpoint-trigger">
     <el-tooltip :content="`当前接口地址：${currentBaseUrl}（点击切换）`" placement="bottom">
-      <el-button text size="small" @click="openDialog">
+      <el-button text size="small" aria-label="配置后端接口地址" @click="openDialog">
         <el-icon class="mr-1">
           <Connection />
         </el-icon>
@@ -113,6 +113,6 @@ function handleReset() {
 
 .preset-label {
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--z-ink-muted);
 }
 </style>

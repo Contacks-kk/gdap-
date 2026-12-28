@@ -8,14 +8,14 @@ interface Props {
 }
 
 const { collapse = true } = defineProps<Props>()
-const { isTop } = useLayoutMode()
+const { isLeft, isTop } = useLayoutMode()
 const userStore = useUserStore()
 
 const homeTarget = computed(() => userStore.homePath || "/")
 </script>
 
 <template>
-  <div class="layout-logo-container" :class="{ 'collapse': collapse, 'layout-mode-top': isTop }">
+  <div class="layout-logo-container" :class="{ 'collapse': collapse, 'layout-mode-left': isLeft, 'layout-mode-top': isTop }">
     <router-link :to="homeTarget" class="brand-link">
       <div class="brand-emblem">
         <el-icon :size="15">
@@ -40,7 +40,12 @@ const homeTarget = computed(() => userStore.homePath || "/")
   justify-content: flex-start;
   overflow: hidden;
   padding: 0 18px;
-  border-bottom: 1px solid var(--z-border);
+  border-bottom: none;
+
+  &.layout-mode-left {
+    height: calc(var(--v3-navigationbar-height) + var(--v3-header-border-bottom-width));
+    border-bottom: 1px solid var(--z-border);
+  }
 
   &.collapse {
     justify-content: center;

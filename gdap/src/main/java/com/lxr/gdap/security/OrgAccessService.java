@@ -84,16 +84,16 @@ public class OrgAccessService {
             CacheSupportService cacheSupportService,
             ObjectMapper objectMapper
     ) {
-        this.organizationMapper   = organizationMapper;
-        this.memberMapper         = memberMapper;
-        this.departmentMapper     = departmentMapper;
-        this.memberRoleMapper     = memberRoleMapper;
-        this.roleMapper           = roleMapper;
+        this.organizationMapper = organizationMapper;
+        this.memberMapper = memberMapper;
+        this.departmentMapper = departmentMapper;
+        this.memberRoleMapper = memberRoleMapper;
+        this.roleMapper = roleMapper;
         this.rolePermissionMapper = rolePermissionMapper;
-        this.permissionMapper     = permissionMapper;
-        this.signTaskMapper       = signTaskMapper;
-        this.cacheSupportService  = cacheSupportService;
-        this.objectMapper         = objectMapper;
+        this.permissionMapper = permissionMapper;
+        this.signTaskMapper = signTaskMapper;
+        this.cacheSupportService = cacheSupportService;
+        this.objectMapper = objectMapper;
     }
 
     /**

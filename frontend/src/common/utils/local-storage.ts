@@ -1,5 +1,6 @@
 import type { ThemeName } from "@@/composables/useTheme"
 import type { SidebarClosed, SidebarOpened } from "@@/constants/app-key"
+import type { WorkspaceMode } from "@@/types/domain"
 import type { LayoutsConfig } from "@/layouts/config"
 import type { TagView } from "@/pinia/stores/tags-view"
 import { CacheKey } from "@@/constants/cache-key"
@@ -46,6 +47,33 @@ export function setCurrentOrgId(orgId: number | null) {
 /** 清除当前标签页绑定的组织 ID */
 export function removeCurrentOrgId() {
   sessionStorage.removeItem(CacheKey.CURRENT_ORG_ID)
+}
+
+export const WORKSPACE_MODE_KEY = CacheKey.WORKSPACE_MODE
+
+/** 从 sessionStorage 读取当前标签页工作空间模式（PERSONAL / ORG） */
+export function getWorkspaceMode(): WorkspaceMode | null {
+  const raw = sessionStorage.getItem(WORKSPACE_MODE_KEY)
+  if (!raw) {
+    return null
+  }
+
+  const normalized = raw.trim().toUpperCase()
+  if (normalized !== "PERSONAL" && normalized !== "ORG") {
+    sessionStorage.removeItem(WORKSPACE_MODE_KEY)
+    return null
+  }
+  return normalized
+}
+
+/** 将当前标签页工作空间模式写入 sessionStorage */
+export function setWorkspaceMode(mode: WorkspaceMode) {
+  sessionStorage.setItem(WORKSPACE_MODE_KEY, mode)
+}
+
+/** 清除当前标签页工作空间模式 */
+export function removeWorkspaceMode() {
+  sessionStorage.removeItem(WORKSPACE_MODE_KEY)
 }
 
 /** 读取运行时自定义后端 API 基础地址 */

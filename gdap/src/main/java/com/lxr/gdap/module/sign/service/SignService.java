@@ -128,6 +128,7 @@ public class SignService {
 
         LambdaQueryWrapper<SignTask> myWrapper = new LambdaQueryWrapper<SignTask>()
                 .eq(SignTask::getOrgId, orgId)
+                .eq(SignTask::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                 .eq(SignTask::getAssigneeUserId, userId)
                 .orderByDesc(SignTask::getCreatedAt)
                 .last(CommonConstants.LIMIT_MAX_LIST_SQL);
@@ -150,6 +151,7 @@ public class SignService {
             List<SignTask> sealTasks = signTaskMapper.selectList(
                     new LambdaQueryWrapper<SignTask>()
                             .eq(SignTask::getOrgId, orgId)
+                            .eq(SignTask::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                             .eq(SignTask::getTaskType, ContractWorkflowConstants.TASK_TYPE_SEAL_STAMP)
                             .eq(SignTask::getTaskStatus, ContractWorkflowConstants.TASK_STATUS_PENDING)
                             .orderByDesc(SignTask::getCreatedAt)
@@ -181,6 +183,7 @@ public class SignService {
         List<SignRecord> records = signRecordMapper.selectList(
                 new LambdaQueryWrapper<SignRecord>()
                         .eq(SignRecord::getOrgId, orgId)
+                        .eq(SignRecord::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(SignRecord::getContractId, contractId)
                         .orderByAsc(SignRecord::getSignedAt)
         );
@@ -771,6 +774,7 @@ public class SignService {
 
         SignTask confirmTask = new SignTask();
         confirmTask.setTaskNo(generateTaskNo(contract.getId(), amendment.getId()));
+        confirmTask.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
         confirmTask.setOrgId(orgId);
         confirmTask.setContractId(contract.getId());
         confirmTask.setAmendmentId(amendment.getId());
@@ -831,6 +835,7 @@ public class SignService {
             OrgSeal seal = orgSealMapper.selectOne(
                     new LambdaQueryWrapper<OrgSeal>()
                             .eq(OrgSeal::getId, effectiveSealId)
+                            .eq(OrgSeal::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                             .eq(OrgSeal::getOrgId, orgId)
             );
             if (seal == null || !Objects.equals(CommonConstants.STATUS_ENABLED, seal.getStatus())) {
@@ -841,6 +846,7 @@ public class SignService {
 
         OrgSeal defaultSeal = orgSealMapper.selectOne(
                 new LambdaQueryWrapper<OrgSeal>()
+                        .eq(OrgSeal::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(OrgSeal::getOrgId, orgId)
                         .eq(OrgSeal::getStatus, CommonConstants.STATUS_ENABLED)
                         .orderByAsc(OrgSeal::getId)
@@ -1027,6 +1033,7 @@ public class SignService {
             LocalDateTime now
     ) {
         SignRecord record = new SignRecord();
+        record.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
         record.setOrgId(orgId);
         record.setContractId(contractId);
         record.setTaskId(taskId);
@@ -1086,6 +1093,7 @@ public class SignService {
                 new LambdaQueryWrapper<SignTask>()
                         .eq(SignTask::getId, taskId)
                         .eq(SignTask::getOrgId, orgId)
+                        .eq(SignTask::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
         );
         if (task == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "Sign task not found: " + taskId);
@@ -1101,6 +1109,7 @@ public class SignService {
                 new LambdaQueryWrapper<LaborContract>()
                         .eq(LaborContract::getId, contractId)
                         .eq(LaborContract::getOrgId, orgId)
+                        .eq(LaborContract::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
         );
         if (contract == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "Labor contract not found: " + contractId);

@@ -115,9 +115,9 @@ $transition-time: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .fixed-header + .app-main {
-  padding-top: var(--v3-navigationbar-height);
+  padding-top: calc(var(--v3-navigationbar-height) + var(--v3-header-border-bottom-width));
   height: 100vh;
-  overflow: auto;
+  overflow: hidden;
 }
 
 .has-tags-view {

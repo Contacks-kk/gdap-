@@ -11,8 +11,13 @@ interface UserPermissionInfo {
 }
 
 /** 判断用户是否满足当前路由的组织上下文、角色与权限点要求 */
-function hasPermission(userPermissionInfo: UserPermissionInfo, route: RouteRecordRaw) {
+function hasPermission(userPermissionInfo: UserPermissionInfo, route: RouteRecordRaw, forSidebar: boolean) {
   if (route.meta?.requiresOrg && !userPermissionInfo.hasActiveOrg) {
+    return false
+  }
+
+  // personalOnly 路由在组织态下仅从侧边栏隐藏，仍保留动态注册以便 URL 直达
+  if (forSidebar && route.meta?.personalOnly && userPermissionInfo.hasActiveOrg) {
     return false
   }
 
@@ -36,13 +41,17 @@ function hasPermission(userPermissionInfo: UserPermissionInfo, route: RouteRecor
 }
 
 /** 递归过滤当前用户可访问的动态路由树 */
-function filterDynamicRoutes(routes: RouteRecordRaw[], userPermissionInfo: UserPermissionInfo) {
+function filterDynamicRoutes(
+  routes: RouteRecordRaw[],
+  userPermissionInfo: UserPermissionInfo,
+  forSidebar: boolean
+) {
   const res: RouteRecordRaw[] = []
   routes.forEach((route) => {
     const tempRoute = { ...route }
-    if (hasPermission(userPermissionInfo, tempRoute)) {
+    if (hasPermission(userPermissionInfo, tempRoute, forSidebar)) {
       if (tempRoute.children && tempRoute.children.length > 0) {
-        tempRoute.children = filterDynamicRoutes(tempRoute.children, userPermissionInfo)
+        tempRoute.children = filterDynamicRoutes(tempRoute.children, userPermissionInfo, forSidebar)
         if (tempRoute.children.length === 0) {
           return
         }
@@ -57,23 +66,24 @@ export const usePermissionStore = defineStore("permission", () => {
   const routes = ref<RouteRecordRaw[]>([])
   const addRoutes = ref<RouteRecordRaw[]>([])
 
-  /** 根据组织上下文、角色与权限集合生成可访问路由 */
+  /** 根据组织上下文、角色与权限集合生成侧边栏路由与实际注册路由 */
   const setRoutes = (userPermissionInfo: UserPermissionInfo) => {
-    const accessedRoutes = filterDynamicRoutes(dynamicRoutes, userPermissionInfo)
-    set(accessedRoutes)
+    const accessibleRoutes = filterDynamicRoutes(dynamicRoutes, userPermissionInfo, false)
+    const menuRoutes = filterDynamicRoutes(dynamicRoutes, userPermissionInfo, true)
+    set(menuRoutes, accessibleRoutes)
   }
 
   /** 挂载全部动态路由（仅在禁用动态过滤时使用） */
   const setAllRoutes = () => {
-    set(dynamicRoutes)
+    set(dynamicRoutes, dynamicRoutes)
   }
 
   /** 统一写入侧边栏展示路由与动态注册路由 */
-  const set = (accessedRoutes: RouteRecordRaw[]) => {
-    routes.value = constantRoutes.concat(accessedRoutes)
+  const set = (menuRoutes: RouteRecordRaw[], accessibleRoutes: RouteRecordRaw[]) => {
+    routes.value = constantRoutes.concat(menuRoutes)
     addRoutes.value = routerConfig.thirdLevelRouteCache
-      ? flatMultiLevelRoutes(accessedRoutes)
-      : accessedRoutes
+      ? flatMultiLevelRoutes(accessibleRoutes)
+      : accessibleRoutes
   }
 
   return {

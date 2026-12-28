@@ -18,7 +18,9 @@ public class LoginResponse {
     private Long expiresInSeconds;
     private UserProfileResponse user;
     private Long defaultOrgId;
+    private String defaultWorkspaceType;
     private Long resolvedOrgId;
+    private String resolvedWorkspaceType;
     private List<OrgSummaryDTO> activeOrgs;
     private List<OrgSummaryDTO> historicalOrgs;
 }

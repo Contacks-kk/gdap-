@@ -73,7 +73,7 @@ $transition-time: 0.35s;
 }
 
 .sidebar-container {
-  background-color: var(--el-menu-bg-color);
+  background-color: var(--v3-sidebar-menu-bg-color);
   transition: width $transition-time;
   width: var(--v3-sidebar-width);
   height: 100%;
@@ -82,15 +82,15 @@ $transition-time: 0.35s;
   z-index: 1001;
   overflow: hidden;
   border-right: var(--v3-sidebar-border-right);
-  padding-top: var(--v3-navigationbar-height);
+  padding-top: calc(var(--v3-navigationbar-height) + var(--v3-header-border-bottom-width));
 }
 
 .app-main {
   transition: padding-left $transition-time;
-  padding-top: var(--v3-navigationbar-height);
+  padding-top: calc(var(--v3-navigationbar-height) + var(--v3-header-border-bottom-width));
   padding-left: var(--v3-sidebar-width);
   height: 100vh;
-  overflow: auto;
+  overflow: hidden;
 }
 
 .hide-sidebar {

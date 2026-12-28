@@ -22,7 +22,7 @@ const appStore = useAppStore()
 const userStore = useUserStore()
 const settingsStore = useSettingsStore()
 
-const { showThemeSwitch, showScreenfull, showSearchMenu } = storeToRefs(settingsStore)
+const { showNotify, showThemeSwitch, showScreenfull, showSearchMenu } = storeToRefs(settingsStore)
 
 /** 切换左侧导航栏折叠状态 */
 function toggleSidebar() {
@@ -99,17 +99,26 @@ function goSelectOrg() {
       <SearchMenu v-if="showSearchMenu" class="right-menu-item" />
       <Screenfull v-if="showScreenfull" class="right-menu-item" />
       <ThemeSwitch v-if="showThemeSwitch" class="right-menu-item" />
-      <el-tooltip content="站内通知信箱" placement="bottom">
-        <div class="right-menu-item icon-btn" @click="openInboxDrawer">
+      <el-tooltip v-if="showNotify" content="站内通知信箱" placement="bottom">
+        <button
+          type="button"
+          class="right-menu-item icon-btn"
+          aria-label="站内通知信箱"
+          @click="openInboxDrawer"
+        >
           <el-badge :value="notificationUnreadCount" :max="99" :hidden="notificationUnreadCount <= 0">
             <el-icon :size="19">
               <Bell />
             </el-icon>
           </el-badge>
-        </div>
+        </button>
       </el-tooltip>
-      <el-dropdown>
-        <div class="right-menu-item user">
+      <el-dropdown trigger="click">
+        <button
+          type="button"
+          class="right-menu-item user"
+          :aria-label="`用户菜单：${userStore.realName || userStore.username || '当前用户'}`"
+        >
           <img
             v-if="userStore.avatarUrl && !avatarLoadError"
             :src="userStore.avatarUrl"
@@ -124,7 +133,7 @@ function goSelectOrg() {
           <el-tag size="small" type="info" effect="plain">
             {{ userStore.primaryRoleName }}
           </el-tag>
-        </div>
+        </button>
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item disabled>
@@ -246,9 +255,41 @@ function goSelectOrg() {
 
     .api-item {
       height: auto;
+      padding: 0;
+      opacity: 0.65;
+
+      &:hover,
+      &:focus-within {
+        opacity: 1;
+      }
+
+      :deep(.el-button) {
+        color: var(--z-ink-muted);
+        padding: 4px 6px;
+      }
+
+      :deep(.el-icon) {
+        margin-right: 0 !important;
+      }
+
+      // 视觉上隐藏接口前缀文本，仅保留低调图标与悬浮提示，同时维持屏幕阅读器可读
+      :deep(.endpoint-text) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
     }
 
     .icon-btn {
+      border: none;
+      background: transparent;
+      font: inherit;
       color: var(--z-ink-secondary);
       &:hover {
         background-color: var(--z-muted);
@@ -265,6 +306,8 @@ function goSelectOrg() {
       padding: 0 8px;
       border-radius: 8px;
       border: 1px solid transparent;
+      background: transparent;
+      font: inherit;
 
       &:hover {
         background-color: var(--z-muted);

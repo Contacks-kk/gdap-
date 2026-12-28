@@ -141,7 +141,9 @@ public class AuthService {
         // Resolve active/historical organization lists and effective workspace fallback
         List<OrgSummaryDTO> activeOrgs = orgAccessService.listActiveOrgs(user.getId(), user.getDefaultOrgId());
         List<OrgSummaryDTO> historicalOrgs = orgAccessService.listHistoricalOrgs(user.getId());
+        String defaultWorkspaceType = normalizeWorkspaceType(user.getDefaultWorkspaceType());
         Long resolvedOrgId = orgAccessService.resolveDefaultOrgId(user.getDefaultOrgId(), activeOrgs);
+        String resolvedWorkspaceType = resolveEffectiveWorkspaceType(defaultWorkspaceType, resolvedOrgId, activeOrgs);
 
         return LoginResponse.builder()
                 .accessToken(token)
@@ -149,7 +151,9 @@ public class AuthService {
                 .expiresInSeconds(properties.getJwt().getExpirationSeconds())
                 .user(toProfile(user))
                 .defaultOrgId(user.getDefaultOrgId())
+                .defaultWorkspaceType(defaultWorkspaceType)
                 .resolvedOrgId(resolvedOrgId)
+                .resolvedWorkspaceType(resolvedWorkspaceType)
                 .activeOrgs(activeOrgs)
                 .historicalOrgs(historicalOrgs)
                 .build();
@@ -179,6 +183,7 @@ public class AuthService {
         user.setPhone(normalizeOptional(request.getPhone()));
         user.setEmail(normalizeOptional(request.getEmail()));
         user.setDefaultOrgId(null);
+        user.setDefaultWorkspaceType(ContractWorkflowConstants.WORKSPACE_PERSONAL);
         user.setLastActiveOrgId(null);
         user.setIsVerifierEnabled(CommonConstants.FLAG_YES);
         user.setStatus(CommonConstants.STATUS_ENABLED);
@@ -221,13 +226,17 @@ public class AuthService {
         SysUser user = requireUser(userId);
         List<OrgSummaryDTO> activeOrgs = orgAccessService.listActiveOrgs(userId, user.getDefaultOrgId());
         List<OrgSummaryDTO> historicalOrgs = orgAccessService.listHistoricalOrgs(userId);
+        String defaultWorkspaceType = normalizeWorkspaceType(user.getDefaultWorkspaceType());
         Long resolvedOrgId = orgAccessService.resolveDefaultOrgId(user.getDefaultOrgId(), activeOrgs);
+        String resolvedWorkspaceType = resolveEffectiveWorkspaceType(defaultWorkspaceType, resolvedOrgId, activeOrgs);
 
         return MyOrgsResponse.builder()
                 .activeOrgs(activeOrgs)
                 .historicalOrgs(historicalOrgs)
                 .defaultOrgId(user.getDefaultOrgId())
+                .defaultWorkspaceType(defaultWorkspaceType)
                 .resolvedOrgId(resolvedOrgId)
+                .resolvedWorkspaceType(resolvedWorkspaceType)
                 .build();
     }
 
@@ -236,13 +245,29 @@ public class AuthService {
      */
     @Transactional(rollbackFor = Exception.class)
     public MyOrgsResponse updateDefaultOrg(Long userId, Long orgId) {
+        String workspaceType = orgId != null
+                ? ContractWorkflowConstants.WORKSPACE_ORG
+                : ContractWorkflowConstants.WORKSPACE_ORG;
+        return updateDefaultWorkspace(userId, workspaceType, orgId);
+    }
+
+    /**
+     * Persist the user's preferred default login workspace (PERSONAL or ORG) and optional defaultOrgId.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public MyOrgsResponse updateDefaultWorkspace(Long userId, String workspaceType, Long orgId) {
         SysUser user = requireUser(userId);
+        String normalizedType = normalizeWorkspaceTypeStrict(workspaceType);
+        Long targetOrgId = ContractWorkflowConstants.WORKSPACE_PERSONAL.equals(normalizedType)
+                ? user.getDefaultOrgId()
+                : orgId;
+
         List<OrgSummaryDTO> activeOrgs = orgAccessService.listActiveOrgs(userId, user.getDefaultOrgId());
 
-        // Validate target organization is an active membership when non-null
-        if (orgId != null) {
+        // Validate target organization is an active membership when choosing an org explicitly
+        if (ContractWorkflowConstants.WORKSPACE_ORG.equals(normalizedType) && targetOrgId != null) {
             boolean isActiveMember = activeOrgs.stream()
-                    .anyMatch(org -> orgId.equals(org.getOrgId()));
+                    .anyMatch(org -> targetOrgId.equals(org.getOrgId()));
             if (!isActiveMember) {
                 throw new BusinessException(
                         ResultCode.DEFAULT_ORG_INVALID,
@@ -251,25 +276,29 @@ public class AuthService {
             }
         }
 
-        // Use explicit update wrapper so null values persist correctly
+        // Persist workspace preference explicitly so null defaultOrgId clears cleanly
         LocalDateTime now = LocalDateTime.now();
-        sysUserMapper.update(
-                null,
-                new LambdaUpdateWrapper<SysUser>()
-                        .eq(SysUser::getId, userId)
-                        .set(SysUser::getDefaultOrgId, orgId)
-                        .set(SysUser::getUpdatedAt, now)
-        );
+        LambdaUpdateWrapper<SysUser> wrapper = new LambdaUpdateWrapper<SysUser>()
+                .eq(SysUser::getId, userId)
+                .set(SysUser::getDefaultWorkspaceType, normalizedType)
+                .set(SysUser::getUpdatedAt, now);
+        if (ContractWorkflowConstants.WORKSPACE_ORG.equals(normalizedType)) {
+            wrapper.set(SysUser::getDefaultOrgId, targetOrgId);
+        }
+        sysUserMapper.update(null, wrapper);
 
-        List<OrgSummaryDTO> updatedActive = orgAccessService.listActiveOrgs(userId, orgId);
+        List<OrgSummaryDTO> updatedActive = orgAccessService.listActiveOrgs(userId, targetOrgId);
         List<OrgSummaryDTO> historicalOrgs = orgAccessService.listHistoricalOrgs(userId);
-        Long resolvedOrgId = orgAccessService.resolveDefaultOrgId(orgId, updatedActive);
+        Long resolvedOrgId = orgAccessService.resolveDefaultOrgId(targetOrgId, updatedActive);
+        String resolvedWorkspaceType = resolveEffectiveWorkspaceType(normalizedType, resolvedOrgId, updatedActive);
 
         return MyOrgsResponse.builder()
                 .activeOrgs(updatedActive)
                 .historicalOrgs(historicalOrgs)
-                .defaultOrgId(orgId)
+                .defaultOrgId(targetOrgId)
+                .defaultWorkspaceType(normalizedType)
                 .resolvedOrgId(resolvedOrgId)
+                .resolvedWorkspaceType(resolvedWorkspaceType)
                 .build();
     }
 
@@ -405,6 +434,48 @@ public class AuthService {
     }
 
     /**
+     * Normalize stored workspace preference defaulting null or blank values to ORG.
+     */
+    private String normalizeWorkspaceType(String rawType) {
+        if (ContractWorkflowConstants.WORKSPACE_PERSONAL.equalsIgnoreCase(rawType)) {
+            return ContractWorkflowConstants.WORKSPACE_PERSONAL;
+        }
+        return ContractWorkflowConstants.WORKSPACE_ORG;
+    }
+
+    /**
+     * Validate and normalize explicit workspace preference input from API requests.
+     */
+    private String normalizeWorkspaceTypeStrict(String rawType) {
+        if (!StringUtils.hasText(rawType)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "workspaceType is required (PERSONAL or ORG)");
+        }
+        String normalized = rawType.trim().toUpperCase();
+        if (!ContractWorkflowConstants.WORKSPACE_PERSONAL.equals(normalized)
+                && !ContractWorkflowConstants.WORKSPACE_ORG.equals(normalized)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "Unsupported workspaceType: " + normalized);
+        }
+        return normalized;
+    }
+
+    /**
+     * Resolve effective workspace falling back to PERSONAL when user has no active organization.
+     */
+    private String resolveEffectiveWorkspaceType(
+            String defaultWorkspaceType,
+            Long resolvedOrgId,
+            List<OrgSummaryDTO> activeOrgs
+    ) {
+        if (ContractWorkflowConstants.WORKSPACE_PERSONAL.equals(defaultWorkspaceType)) {
+            return ContractWorkflowConstants.WORKSPACE_PERSONAL;
+        }
+        if (activeOrgs == null || activeOrgs.isEmpty()) {
+            return ContractWorkflowConstants.WORKSPACE_PERSONAL;
+        }
+        return ContractWorkflowConstants.WORKSPACE_ORG;
+    }
+
+    /**
      * Map SysUser entity to global UserProfileResponse DTO.
      */
     private UserProfileResponse toProfile(SysUser user) {
@@ -419,6 +490,7 @@ public class AuthService {
                 .email(user.getEmail())
                 .avatarUrl(avatarUrl)
                 .defaultOrgId(user.getDefaultOrgId())
+                .defaultWorkspaceType(normalizeWorkspaceType(user.getDefaultWorkspaceType()))
                 .lastActiveOrgId(user.getLastActiveOrgId())
                 .isVerifierEnabled(user.getIsVerifierEnabled())
                 .build();

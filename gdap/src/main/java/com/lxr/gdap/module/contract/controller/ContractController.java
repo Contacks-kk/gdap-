@@ -10,6 +10,7 @@ import com.lxr.gdap.module.contract.dto.ContractCreateRequest;
 import com.lxr.gdap.module.contract.dto.ContractDetailResponse;
 import com.lxr.gdap.module.contract.dto.ContractHistoryItem;
 import com.lxr.gdap.module.contract.dto.ContractOriginalSummaryDTO;
+import com.lxr.gdap.module.contract.dto.ContractSignerPairDTO;
 import com.lxr.gdap.module.contract.dto.ContractTimelineResponse;
 import com.lxr.gdap.module.contract.dto.OriginalParticipantDTO;
 import com.lxr.gdap.module.contract.entity.ContractVersion;
@@ -145,6 +146,23 @@ public class ContractController {
             @PathVariable Long templateId
     ) {
         return Result.ok(contractService.listOriginalParticipants(templateId));
+    }
+
+    /**
+     * Paginate deduplicated signer-template pairs scoped to active organization and caller visibility.
+     */
+    @Operation(summary = "List aggregated signer-template pairs")
+    @RequireOrgPerm
+    @GetMapping("/signer-pairs")
+    public Result<PageResult<ContractSignerPairDTO>> listSignerPairs(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long templateId,
+            @RequestParam(defaultValue = "1") long pageNum,
+            @RequestParam(defaultValue = "10") long pageSize
+    ) {
+        LoginUser user = SecurityUtils.requireCurrentUser();
+        return Result.ok(contractService.listSignerPairs(keyword, status, templateId, user.getUserId(), pageNum, pageSize));
     }
 
     /**

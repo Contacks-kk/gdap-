@@ -91,6 +91,7 @@ public class ContractTemplateService {
 
         Long exists = templateMapper.selectCount(
                 new LambdaQueryWrapper<ContractTemplate>()
+                        .eq(ContractTemplate::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractTemplate::getOrgId, orgId)
                         .eq(ContractTemplate::getTemplateCode, code)
         );
@@ -101,7 +102,9 @@ public class ContractTemplateService {
         // Persist template header scoped strictly to orgId
         LocalDateTime now = LocalDateTime.now();
         ContractTemplate template = new ContractTemplate();
+        template.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
         template.setOrgId(orgId);
+        template.setOwnerUserId(null);
         template.setTemplateCode(code);
         template.setTemplateName(request.getTemplateName().trim());
         template.setCategory(
@@ -120,7 +123,9 @@ public class ContractTemplateService {
         // Append initial DRAFT version 1
         ContractTemplateVersion initialVersion = new ContractTemplateVersion();
         initialVersion.setTemplateId(template.getId());
+        initialVersion.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
         initialVersion.setOrgId(orgId);
+        initialVersion.setOwnerUserId(null);
         initialVersion.setVersionNo(CommonConstants.INITIAL_VERSION_NO);
         initialVersion.setContentHtml(request.getContentHtml());
         initialVersion.setVariablesSchema(request.getVariablesSchema());
@@ -162,6 +167,7 @@ public class ContractTemplateService {
         String code = templateCode.trim();
         Long exists = templateMapper.selectCount(
                 new LambdaQueryWrapper<ContractTemplate>()
+                        .eq(ContractTemplate::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractTemplate::getOrgId, orgId)
                         .eq(ContractTemplate::getTemplateCode, code)
         );
@@ -195,7 +201,9 @@ public class ContractTemplateService {
             // Persist template header and initial immutable draft version row
             LocalDateTime now = LocalDateTime.now();
             ContractTemplate template = new ContractTemplate();
+            template.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
             template.setOrgId(orgId);
+            template.setOwnerUserId(null);
             template.setTemplateCode(code);
             template.setTemplateName(templateName.trim());
             template.setCategory(
@@ -213,7 +221,9 @@ public class ContractTemplateService {
 
             ContractTemplateVersion initialVersion = new ContractTemplateVersion();
             initialVersion.setTemplateId(template.getId());
+            initialVersion.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
             initialVersion.setOrgId(orgId);
+            initialVersion.setOwnerUserId(null);
             initialVersion.setVersionNo(CommonConstants.INITIAL_VERSION_NO);
             initialVersion.setContentHtml("");
             initialVersion.setSourceType(ContractWorkflowConstants.TEMPLATE_SOURCE_FILE);
@@ -258,6 +268,7 @@ public class ContractTemplateService {
         ContractTemplateVersion latest = templateVersionMapper.selectOne(
                 new LambdaQueryWrapper<ContractTemplateVersion>()
                         .eq(ContractTemplateVersion::getTemplateId, templateId)
+                        .eq(ContractTemplateVersion::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractTemplateVersion::getOrgId, orgId)
                         .orderByDesc(ContractTemplateVersion::getVersionNo)
                         .last(CommonConstants.LIMIT_ONE_SQL)
@@ -291,7 +302,9 @@ public class ContractTemplateService {
             LocalDateTime now = LocalDateTime.now();
             ContractTemplateVersion version = new ContractTemplateVersion();
             version.setTemplateId(templateId);
+            version.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
             version.setOrgId(orgId);
+            version.setOwnerUserId(null);
             version.setVersionNo(nextVersionNo);
             version.setContentHtml("");
             version.setSourceType(ContractWorkflowConstants.TEMPLATE_SOURCE_FILE);
@@ -384,6 +397,7 @@ public class ContractTemplateService {
         ContractTemplateVersion latest = templateVersionMapper.selectOne(
                 new LambdaQueryWrapper<ContractTemplateVersion>()
                         .eq(ContractTemplateVersion::getTemplateId, templateId)
+                        .eq(ContractTemplateVersion::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractTemplateVersion::getOrgId, orgId)
                         .orderByDesc(ContractTemplateVersion::getVersionNo)
                         .last(CommonConstants.LIMIT_ONE_SQL)
@@ -396,7 +410,9 @@ public class ContractTemplateService {
         LocalDateTime now = LocalDateTime.now();
         ContractTemplateVersion version = new ContractTemplateVersion();
         version.setTemplateId(templateId);
+        version.setScopeType(ContractWorkflowConstants.SCOPE_ORG);
         version.setOrgId(orgId);
+        version.setOwnerUserId(null);
         version.setVersionNo(nextVersionNo);
         version.setContentHtml(request.getContentHtml());
         version.setVariablesSchema(request.getVariablesSchema());
@@ -549,6 +565,7 @@ public class ContractTemplateService {
         Long orgId = OrgContext.requireOrgId();
         List<ContractTemplate> templates = templateMapper.selectList(
                 new LambdaQueryWrapper<ContractTemplate>()
+                        .eq(ContractTemplate::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractTemplate::getOrgId, orgId)
                         .orderByDesc(ContractTemplate::getCreatedAt)
                         .last(CommonConstants.LIMIT_MAX_LIST_SQL)
@@ -607,6 +624,7 @@ public class ContractTemplateService {
         ContractTemplate template = templateMapper.selectOne(
                 new LambdaQueryWrapper<ContractTemplate>()
                         .eq(ContractTemplate::getId, templateId)
+                        .eq(ContractTemplate::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractTemplate::getOrgId, orgId)
         );
         if (template == null) {
@@ -623,6 +641,7 @@ public class ContractTemplateService {
                 new LambdaQueryWrapper<ContractTemplateVersion>()
                         .eq(ContractTemplateVersion::getId, versionId)
                         .eq(ContractTemplateVersion::getTemplateId, templateId)
+                        .eq(ContractTemplateVersion::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                         .eq(ContractTemplateVersion::getOrgId, orgId)
         );
         if (version == null) {
@@ -637,6 +656,7 @@ public class ContractTemplateService {
     private List<ContractTemplateVersion> listVisibleVersions(Long templateId, Long orgId) {
         LambdaQueryWrapper<ContractTemplateVersion> wrapper = new LambdaQueryWrapper<ContractTemplateVersion>()
                 .eq(ContractTemplateVersion::getTemplateId, templateId)
+                .eq(ContractTemplateVersion::getScopeType, ContractWorkflowConstants.SCOPE_ORG)
                 .eq(ContractTemplateVersion::getOrgId, orgId)
                 .orderByDesc(ContractTemplateVersion::getVersionNo);
 

@@ -4,6 +4,7 @@ import { getDashboardSummaryApi } from "@@/apis/dashboard"
 import { getEvidenceListApi } from "@@/apis/evidences"
 import ChainModeBadge from "@@/components/ChainModeBadge/index.vue"
 import StatusTag from "@@/components/StatusTag/index.vue"
+import { useTheme } from "@@/composables/useTheme"
 import { copyToClipboard, formatShortHash } from "@@/utils/crypto"
 import { Refresh } from "@element-plus/icons-vue"
 import * as echarts from "echarts"
@@ -11,6 +12,7 @@ import { useUserStore } from "@/pinia/stores/user"
 
 const router = useRouter()
 const userStore = useUserStore()
+const { activeThemeName } = useTheme()
 
 const loading = ref(false)
 const loadError = ref("")
@@ -25,12 +27,28 @@ let verifyChart: echarts.ECharts | null = null
 
 const CONTRACT_STATUS_LABELS: Record<string, string> = {
   DRAFT: "草稿",
+  PENDING_SEAL: "待企业盖章",
   PENDING_SIGN: "待签署",
+  PENDING_EMPLOYEE_SIGN: "待员工签署",
   PARTIALLY_SIGNED: "部分签署",
   SIGNED: "已签署",
   ON_CHAIN: "已上链存证",
   REJECTED: "已拒签",
   REVOKED: "已撤销"
+}
+
+const BIZ_TYPE_LABELS: Record<string, string> = {
+  CONTRACT_SIGN: "合同签署",
+  TEMPLATE_PUBLISH: "模板发布",
+  CONTRACT_AMEND: "合同变更"
+}
+
+/** 映射存证业务类型为中文名称 */
+function formatBizType(bizType?: string | null) {
+  if (!bizType) {
+    return "合同签署"
+  }
+  return BIZ_TYPE_LABELS[bizType] || bizType
 }
 
 const completedRate = computed(() => {
@@ -59,12 +77,7 @@ const hasStatusBreakdown = computed(() => {
 })
 
 const displayOrgLabel = computed(() => {
-  const name = summary.value?.orgName || userStore.currentOrgName
-  const id = summary.value?.orgId ?? userStore.currentOrgId
-  if (!name && !id) {
-    return "当前组织"
-  }
-  return `${name || "组织"} (#${id ?? "-"})`
+  return summary.value?.orgName || userStore.currentOrgName || "当前组织"
 })
 
 /** 拉取当前组织概览看板统计数据与最近上链存证记录 */
@@ -100,30 +113,64 @@ function renderCharts() {
     return
   }
 
+  // 根据当前主题切换 Scheme A 图表配色与坐标轴对比度
+  const isDark = activeThemeName.value === "dark"
+  const palette = isDark
+    ? {
+        navy: "#3b82f6",
+        blue: "#60a5fa",
+        green: "#22c55e",
+        amber: "#f59e0b",
+        slate: "#94a3b8",
+        danger: "#f87171",
+        axisLabel: "#94a3b8",
+        splitLine: "#243045",
+        legendText: "#cbd5e1",
+        tooltipBg: "#1a2438",
+        tooltipBorder: "#334155",
+        tooltipText: "#f1f5f9"
+      }
+    : {
+        navy: "#1e3a5f",
+        blue: "#2563eb",
+        green: "#16a34a",
+        amber: "#d97706",
+        slate: "#64748b",
+        danger: "#b91c1c",
+        axisLabel: "#475569",
+        splitLine: "#e2e8f0",
+        legendText: "#334155",
+        tooltipBg: "#ffffff",
+        tooltipBorder: "#e2e8f0",
+        tooltipText: "#0f172a"
+      }
+
   if (statusChartRef.value && hasStatusBreakdown.value) {
     if (!statusChart) {
       statusChart = echarts.init(statusChartRef.value)
     }
 
-    const isDark = document.documentElement.classList.contains("dark")
-    const axisLabelColor = isDark ? "#8b94a3" : "#6d7279"
-    const splitLineColor = isDark ? "#2a3039" : "#e2e4e8"
     const statusColors: Record<string, string> = {
-      DRAFT: isDark ? "#636b78" : "#98a0a8",
-      PENDING_SEAL: "#d97706",
-      PENDING_SIGN: "#f38020",
-      PENDING_EMPLOYEE_SIGN: "#f38020",
-      PARTIALLY_SIGNED: isDark ? "#58a6ff" : "#0051c3",
-      SIGNED: isDark ? "#34d399" : "#059669",
-      ON_CHAIN: isDark ? "#34d399" : "#059669",
-      REJECTED: isDark ? "#f04438" : "#d92d20",
-      REVOKED: isDark ? "#636b78" : "#6d7279"
+      DRAFT: palette.slate,
+      PENDING_SEAL: palette.amber,
+      PENDING_SIGN: palette.amber,
+      PENDING_EMPLOYEE_SIGN: palette.blue,
+      PARTIALLY_SIGNED: palette.blue,
+      SIGNED: palette.green,
+      ON_CHAIN: palette.navy,
+      REJECTED: palette.danger,
+      REVOKED: palette.slate
     }
 
     const entries = Object.entries(summary.value.contractStatusBreakdown || {})
     statusChart.setOption({
       tooltip: {
         trigger: "axis",
+        backgroundColor: palette.tooltipBg,
+        borderColor: palette.tooltipBorder,
+        textStyle: {
+          color: palette.tooltipText
+        },
         axisPointer: {
           type: "shadow"
         }
@@ -138,11 +185,11 @@ function renderCharts() {
         type: "category",
         axisLine: {
           lineStyle: {
-            color: splitLineColor
+            color: palette.splitLine
           }
         },
         axisLabel: {
-          color: axisLabelColor,
+          color: palette.axisLabel,
           fontSize: 12
         },
         data: entries.map(([key]) => CONTRACT_STATUS_LABELS[key] || key)
@@ -151,12 +198,12 @@ function renderCharts() {
         type: "value",
         minInterval: 1,
         axisLabel: {
-          color: axisLabelColor,
+          color: palette.axisLabel,
           fontSize: 12
         },
         splitLine: {
           lineStyle: {
-            color: splitLineColor
+            color: palette.splitLine
           }
         }
       },
@@ -168,13 +215,13 @@ function renderCharts() {
           data: entries.map(([key, val]) => ({
             value: val,
             itemStyle: {
-              color: statusColors[key] || (isDark ? "#f6821f" : "#f38020"),
+              color: statusColors[key] || palette.blue,
               borderRadius: [4, 4, 0, 0]
             }
           }))
         }
       ]
-    })
+    }, true)
   }
 
   if (verifyChartRef.value && summary.value.totalVerifications > 0) {
@@ -182,17 +229,20 @@ function renderCharts() {
       verifyChart = echarts.init(verifyChartRef.value)
     }
 
-    const isDark = document.documentElement.classList.contains("dark")
-    const legendColor = isDark ? "#b6bdc8" : "#4a4e54"
     verifyChart.setOption({
       tooltip: {
         trigger: "item",
+        backgroundColor: palette.tooltipBg,
+        borderColor: palette.tooltipBorder,
+        textStyle: {
+          color: palette.tooltipText
+        },
         formatter: "{b}: {c} 次 ({d}%)"
       },
       legend: {
         bottom: 0,
         textStyle: {
-          color: legendColor
+          color: palette.legendText
         }
       },
       series: [
@@ -204,35 +254,35 @@ function renderCharts() {
           avoidLabelOverlap: true,
           label: {
             show: true,
-            color: legendColor,
+            color: palette.legendText,
             formatter: "{b}\n{c} 次"
           },
           data: [
             {
-              name: "MATCHED 真实有效",
+              name: "真实有效",
               value: summary.value.matchedVerifications,
               itemStyle: {
-                color: isDark ? "#34d399" : "#059669"
+                color: palette.green
               }
             },
             {
-              name: "TAMPERED 疑似篡改",
+              name: "疑似篡改",
               value: summary.value.tamperedVerifications,
               itemStyle: {
-                color: isDark ? "#f04438" : "#d92d20"
+                color: palette.amber
               }
             },
             {
-              name: "NOT_FOUND / 异常",
+              name: "未匹配 / 异常",
               value: otherVerifications.value,
               itemStyle: {
-                color: isDark ? "#58a6ff" : "#0051c3"
+                color: palette.blue
               }
             }
           ]
         }
       ]
-    })
+    }, true)
   }
 }
 
@@ -253,6 +303,13 @@ function formatPercent(value?: number) {
   }
   return `${Number(value).toFixed(1)}%`
 }
+
+// 主题切换时立即重绘图表以同步坐标轴、网格、图例与提示框配色
+watch(activeThemeName, () => {
+  nextTick(() => {
+    renderCharts()
+  })
+})
 
 onMounted(() => {
   loadDashboard()
@@ -280,13 +337,13 @@ onBeforeUnmount(() => {
           数据概览看板
         </h2>
         <p class="page-subtitle">
-          {{ displayOrgLabel }} · 实时监控合同签署状态分布、链上纯存证耗时与文件验真统计
+          {{ displayOrgLabel }} · 实时监控合同签署状态分布、链上存证耗时与文件验真统计
         </p>
       </div>
       <div class="header-actions">
         <ChainModeBadge v-if="summary?.activeChainMode" :mode="summary.activeChainMode" />
         <el-tag v-if="summary" :type="summary.redisEnabled ? 'success' : 'info'" effect="plain">
-          Redis 缓存：{{ summary.redisEnabled ? "已启用" : "本地降级" }}
+          缓存状态：{{ summary.redisEnabled ? "已启用" : "本地降级" }}
         </el-tag>
         <el-button :icon="Refresh" :loading="loading" @click="loadDashboard">
           刷新看板
@@ -300,8 +357,8 @@ onBeforeUnmount(() => {
       show-icon
       :closable="false"
       class="mb-4"
-      title="当前后端处于 LOCAL 本地仿真存证模式"
-      description="仿真模式仅用于开发与离线演示，真实上链时后端将返回 activeChainMode=FISCO 并携带 FISCO BCOS 区块高度与交易哈希。"
+      title="当前处于本地仿真存证模式"
+      description="本地仿真存证仅用于开发与离线演示；启用联盟链实时上链后，将同步记录区块高度与交易哈希。"
     />
 
     <el-alert
@@ -310,14 +367,14 @@ onBeforeUnmount(() => {
       show-icon
       :closable="false"
       class="mb-4"
-      :title="`后端概览接口暂不可用：${loadError}`"
-      description="请确认 Spring Boot 后端已启动并暴露 GET /api/dashboard/summary，或点击右上角切换 API 地址。"
+      :title="`数据概览暂不可用：${loadError}`"
+      description="请确认后端服务已正常启动并可访问，或点击右上角检查服务地址配置。"
     />
 
     <div v-loading="loading">
       <el-row :gutter="16" class="kpi-grid">
         <el-col :xs="24" :sm="12" :lg="6">
-          <el-card shadow="never" class="kpi-card kpi-card--orange">
+          <el-card shadow="never" class="kpi-card kpi-card--navy">
             <div class="kpi-label">
               劳动合同总量
             </div>
@@ -345,13 +402,13 @@ onBeforeUnmount(() => {
         <el-col :xs="24" :sm="12" :lg="6">
           <el-card shadow="never" class="kpi-card kpi-card--blue">
             <div class="kpi-label">
-              平均纯上链耗时 (pureChainMs)
+              平均链上耗时
             </div>
             <div class="kpi-value text-blue">
               {{ summary ? `${summary.avgPureChainMs} ms` : "--" }}
             </div>
             <div class="kpi-foot">
-              端到端接口均耗 (totalApiMs)：{{ summary ? `${summary.avgTotalApiMs} ms` : "--" }}
+              平均接口耗时：{{ summary ? `${summary.avgTotalApiMs} ms` : "--" }}
             </div>
           </el-card>
         </el-col>
@@ -424,7 +481,7 @@ onBeforeUnmount(() => {
         </el-col>
       </el-row>
 
-      <el-card shadow="never" class="mt-4">
+      <el-card shadow="never" class="mt-4 table-flush-card">
         <template #header>
           <div class="card-header">
             <span>最近链上存证记录</span>
@@ -434,45 +491,57 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <el-table :data="recentEvidences" stripe empty-text="暂无链上存证记录">
-          <el-table-column prop="evidenceId" label="存证编号" width="175" />
-          <el-table-column label="业务类型" width="140">
+          <el-table-column prop="evidenceId" label="存证编号" min-width="135" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="mono-text">{{ row.evidenceId }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="业务类型" width="88">
             <template #default="{ row }">
               <el-tag size="small" effect="plain">
-                {{ row.bizType || "CONTRACT_SIGN" }}
+                {{ formatBizType(row.bizType) }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="关联合同" width="100">
+          <el-table-column label="关联合同" width="80">
             <template #default="{ row }">
-              <el-button link type="primary" @click="router.push(`/contracts/detail/${row.contractId}`)">
+              <el-button link type="primary" class="tabular-nums" @click="router.push(`/contracts/detail/${row.contractId}`)">
                 #{{ row.contractId }}
               </el-button>
             </template>
           </el-table-column>
-          <el-table-column label="存证模式" width="145">
+          <el-table-column label="存证模式" width="118">
             <template #default="{ row }">
               <ChainModeBadge :mode="row.chainMode" />
             </template>
           </el-table-column>
-          <el-table-column prop="blockNumber" label="区块高度" width="100" />
-          <el-table-column label="交易哈希 (txHash)" min-width="170">
+          <el-table-column prop="blockNumber" label="区块高度" width="78">
+            <template #default="{ row }">
+              <span class="tabular-nums">{{ row.blockNumber ?? "-" }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="交易哈希" min-width="130">
             <template #default="{ row }">
               <el-button link type="primary" @click="copyToClipboard(row.txHash, '交易哈希')">
                 <span class="hash-chip">{{ formatShortHash(row.txHash) }}</span>
               </el-button>
             </template>
           </el-table-column>
-          <el-table-column label="耗时 (纯链 / 总计)" width="145">
+          <el-table-column label="链上 / 接口耗时" width="116">
             <template #default="{ row }">
-              {{ row.pureChainMs ?? "-" }} ms / {{ row.totalApiMs ?? "-" }} ms
+              <span class="tabular-nums">{{ row.pureChainMs ?? "-" }} / {{ row.totalApiMs ?? "-" }} ms</span>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="110">
+          <el-table-column label="状态" width="104">
             <template #default="{ row }">
               <StatusTag kind="evidence" :value="row.chainStatus" />
             </template>
           </el-table-column>
-          <el-table-column prop="anchoredAt" label="存证时间" width="165" />
+          <el-table-column prop="anchoredAt" label="存证时间" width="150">
+            <template #default="{ row }">
+              <span class="tabular-nums">{{ row.anchoredAt || "-" }}</span>
+            </template>
+          </el-table-column>
         </el-table>
       </el-card>
     </div>
@@ -480,29 +549,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style lang="scss" scoped>
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--z-ink);
-}
-
-.page-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--z-ink-muted);
-}
-
 .header-actions {
   display: flex;
   align-items: center;
@@ -514,8 +560,8 @@ onBeforeUnmount(() => {
   border-radius: var(--z-radius);
   border-top: 3px solid var(--z-border-strong);
 
-  &--orange {
-    border-top-color: var(--z-brand);
+  &--navy {
+    border-top-color: var(--z-primary);
   }
 
   &--green {
@@ -523,11 +569,11 @@ onBeforeUnmount(() => {
   }
 
   &--blue {
-    border-top-color: var(--z-link);
+    border-top-color: var(--z-brand);
   }
 
   &--ink {
-    border-top-color: var(--z-ink);
+    border-top-color: var(--z-ink-secondary);
   }
 }
 
@@ -578,10 +624,6 @@ onBeforeUnmount(() => {
   color: var(--z-link);
 }
 
-.text-amber {
-  color: var(--z-warn-fg);
-}
-
 .card-header {
   display: flex;
   align-items: center;
@@ -592,10 +634,5 @@ onBeforeUnmount(() => {
 .chart-box {
   width: 100%;
   height: 300px;
-}
-
-.mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
 }
 </style>

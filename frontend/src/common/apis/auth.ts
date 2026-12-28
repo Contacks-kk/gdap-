@@ -1,4 +1,10 @@
-import type { CurrentOrgContext, LoginPayload, MyOrgsPayload, UserProfile } from "@@/types/domain"
+import type {
+  CurrentOrgContext,
+  LoginPayload,
+  MyOrgsPayload,
+  UserProfile,
+  WorkspaceMode
+} from "@@/types/domain"
 import { request } from "@/http/axios"
 
 export interface LoginRequest {
@@ -67,12 +73,30 @@ export function getMyOrgsApi() {
 
 /** 更新或清空下次默认登录组织偏好 */
 export function updateDefaultOrgApi(orgId: number | null) {
-  return request<ApiResponseData<null>>({
+  return request<ApiResponseData<MyOrgsPayload>>({
     url: "/auth/default-org",
     method: "put",
     skipOrgHeader: true,
     data: {
       orgId
+    }
+  })
+}
+
+export interface DefaultWorkspaceUpdateRequest {
+  workspaceType: WorkspaceMode
+  defaultOrgId?: number | null
+}
+
+/** 更新下次默认登录工作空间偏好（PERSONAL 或 ORG） */
+export function updateDefaultWorkspaceApi(payload: DefaultWorkspaceUpdateRequest) {
+  return request<ApiResponseData<MyOrgsPayload>>({
+    url: "/auth/default-workspace",
+    method: "put",
+    skipOrgHeader: true,
+    data: {
+      workspaceType: payload.workspaceType,
+      defaultOrgId: payload.defaultOrgId
     }
   })
 }

@@ -4,6 +4,7 @@ import { useLayoutMode } from "@@/composables/useLayoutMode"
 import { useAppStore } from "@/pinia/stores/app"
 import { usePermissionStore } from "@/pinia/stores/permission"
 import { useSettingsStore } from "@/pinia/stores/settings"
+import { useUserStore } from "@/pinia/stores/user"
 import { Logo } from "../index"
 import Item from "./Item.vue"
 
@@ -13,8 +14,26 @@ const route = useRoute()
 const appStore = useAppStore()
 const permissionStore = usePermissionStore()
 const settingsStore = useSettingsStore()
+const userStore = useUserStore()
 
-const activeMenu = computed(() => route.meta.activeMenu || route.path)
+/** 计算当前激活菜单项，兼顾历史组织存档与原件来源上下文 */
+const activeMenu = computed(() => {
+  // 合同详情在无活跃组织或来自历史组织时高亮历史存档，避免误指向组织台账
+  if (route.name === "ContractDetail") {
+    const rawOrgId = route.query.orgId
+    const parsedOrgId = typeof rawOrgId === "string" && /^\d+$/.test(rawOrgId) ? Number(rawOrgId) : null
+    const isHistoricalOrg = parsedOrgId !== null && userStore.historicalOrgs.some(item => item.orgId === parsedOrgId)
+    if (!userStore.hasActiveOrg || isHistoricalOrg) {
+      return "/personal/history"
+    }
+
+    if (route.query.from === "original") {
+      return "/contracts/originals"
+    }
+  }
+
+  return route.meta.activeMenu || route.path
+})
 const noHiddenRoutes = computed(() => permissionStore.routes.filter(item => !item.meta?.hidden))
 const isCollapse = computed(() => !appStore.sidebar.opened)
 const isLogo = computed(() => isLeft.value && settingsStore.showLogo)
@@ -44,13 +63,13 @@ const sidebarMenuItemHeight = computed(() => (!isTop.value ? "var(--v3-sidebar-m
 
 <style lang="scss" scoped>
 .z-sidebar {
-  background-color: var(--z-surface);
+  background-color: var(--z-sidebar-bg);
   color: var(--z-ink-secondary);
 }
 
 .has-logo {
   .el-scrollbar {
-    height: calc(100% - var(--v3-navigationbar-height));
+    height: calc(100% - var(--v3-navigationbar-height) - var(--v3-header-border-bottom-width));
   }
 }
 
@@ -74,7 +93,7 @@ const sidebarMenuItemHeight = computed(() => (!isTop.value ? "var(--v3-sidebar-m
   background-color: transparent;
   --el-menu-bg-color: transparent;
   --el-menu-text-color: var(--z-ink-secondary);
-  --el-menu-active-color: var(--z-ink);
+  --el-menu-active-color: var(--z-accent-text);
   --el-menu-hover-bg-color: var(--z-muted);
   --el-menu-item-height: var(--v3-sidebar-menu-item-height);
   --el-menu-sub-item-height: 34px;
@@ -84,7 +103,7 @@ const sidebarMenuItemHeight = computed(() => (!isTop.value ? "var(--v3-sidebar-m
   height: v-bind(sidebarMenuItemHeight);
 }
 
-/* Cloudflare Signal Orange indicator-bar navigation items */
+/* Legal Navy & Interactive Blue indicator-bar navigation items */
 :deep(.el-menu-item),
 :deep(.el-sub-menu__title) {
   position: relative;
@@ -95,7 +114,7 @@ const sidebarMenuItemHeight = computed(() => (!isTop.value ? "var(--v3-sidebar-m
   border-radius: 5px;
   border: 1px solid transparent;
   font-size: 13px;
-  font-weight: 450;
+  font-weight: 500;
   color: var(--z-ink-secondary);
   transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 
@@ -120,21 +139,21 @@ const sidebarMenuItemHeight = computed(() => (!isTop.value ? "var(--v3-sidebar-m
   color: var(--z-accent-text);
   border-color: var(--z-accent-border);
   font-weight: 600;
+}
 
-  &::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 7px;
-    bottom: 7px;
-    width: 3px;
-    border-radius: 2px;
-    background-color: var(--z-brand);
-  }
+.el-menu:not(.el-menu--horizontal) :deep(.el-menu-item.is-active::before) {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 2px;
+  background-color: var(--z-brand);
 }
 
 :deep(.el-sub-menu.is-active > .el-sub-menu__title) {
-  color: var(--z-ink);
+  color: var(--z-accent-text);
   font-weight: 600;
 
   .el-icon,
@@ -158,6 +177,7 @@ const sidebarMenuItemHeight = computed(() => (!isTop.value ? "var(--v3-sidebar-m
 
   :deep(.el-sub-menu.is-active > .el-sub-menu__title) {
     background-color: var(--z-accent-soft);
+    color: var(--z-accent-text);
     border-color: var(--z-accent-border);
   }
 }

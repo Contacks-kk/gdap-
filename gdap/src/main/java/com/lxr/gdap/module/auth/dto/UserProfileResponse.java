@@ -17,6 +17,7 @@ public class UserProfileResponse {
     private String email;
     private String avatarUrl;
     private Long defaultOrgId;
+    private String defaultWorkspaceType;
     private Long lastActiveOrgId;
     private Integer isVerifierEnabled;
 }

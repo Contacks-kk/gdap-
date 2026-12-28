@@ -285,11 +285,14 @@ watch(
           <div
             v-for="item in fields"
             :key="item.fieldId"
-            class="field-list-item"
+            class="field-list-row"
             :class="{ 'is-active': selectedId === item.fieldId }"
-            @click="focusField(item)"
           >
-            <div class="field-item-info">
+            <button
+              type="button"
+              class="field-list-item"
+              @click="focusField(item)"
+            >
               <el-tag
                 size="small"
                 :type="item.fieldType === 'COMPANY_SEAL' ? 'danger' : 'success'"
@@ -298,13 +301,13 @@ watch(
                 {{ item.fieldType === "COMPANY_SEAL" ? "公章" : "签名" }}
               </el-tag>
               <span class="field-item-label">{{ item.label }} · 第 {{ item.page }} 页</span>
-            </div>
+            </button>
             <el-button
               v-if="!isReadonly"
               link
               type="danger"
               :icon="Delete"
-              @click.stop="removeField(item.fieldId)"
+              @click="removeField(item.fieldId)"
             />
           </div>
         </div>
@@ -345,7 +348,13 @@ watch(
 .editor-pdf-pane {
   min-width: 0;
   height: 100%;
+  min-height: 420px;
   overflow: hidden;
+
+  @media (max-width: 960px) {
+    height: 60vh;
+    min-height: 420px;
+  }
 }
 
 .editor-side-pane {
@@ -397,27 +406,40 @@ watch(
   gap: 8px;
 }
 
-.field-list-item {
+.field-list-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 10px;
-  border-radius: 6px;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--z-radius-sm);
   border: 1px solid var(--z-border);
-  cursor: pointer;
-  transition: border-color 0.15s ease;
+  background-color: var(--z-surface);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 
   &.is-active {
-    border-color: var(--z-ink);
-    background-color: var(--z-muted);
+    border-color: var(--z-brand);
+    background-color: var(--z-accent-soft);
   }
 }
 
-.field-item-info {
+.field-list-item {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
+  padding: 2px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--z-brand);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
 }
 
 .field-item-label {

@@ -16,6 +16,8 @@ public class ContractAmendment {
 
     @TableId(type = IdType.AUTO)
     private Long id;
+    private String scopeType;
+    private String amendmentType;
     private Long orgId;
     private Long contractId;
     private Long baseVersionId;

@@ -16,6 +16,7 @@ public class SignRecord {
 
     @TableId(type = IdType.AUTO)
     private Long id;
+    private String scopeType;
     private Long orgId;
     private Long contractId;
     private Long taskId;

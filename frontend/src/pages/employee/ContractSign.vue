@@ -8,7 +8,8 @@ import PdfPreviewer from "@@/components/PdfPreviewer/index.vue"
 import PdfSignFieldOverlay from "@@/components/PdfSignFieldOverlay/index.vue"
 import SignaturePad from "@@/components/SignaturePad/index.vue"
 import StatusTag from "@@/components/StatusTag/index.vue"
-import { copyToClipboard } from "@@/utils/crypto"
+import { formatChainNetworkLabel } from "@@/utils/contract-labels"
+import { copyToClipboard, formatShortHash } from "@@/utils/crypto"
 import { ArrowLeft, Check, Close, Download, EditPen, Location, Refresh } from "@element-plus/icons-vue"
 import { ElMessageBox } from "element-plus"
 import { useUserStore } from "@/pinia/stores/user"
@@ -80,6 +81,21 @@ const modalPadRef = ref<InstanceType<typeof SignaturePad> | null>(null)
 const rejectDialogVisible = ref(false)
 const rejectReason = ref("")
 const rejecting = ref(false)
+
+const SIGN_STATUS_LABELS: Record<string, string> = {
+  SIGNED: "已签署",
+  PENDING: "待签署",
+  REJECTED: "已拒签",
+  WAITING: "待顺位"
+}
+
+/** 将签署人状态枚举映射为中文短标签 */
+function formatSignStatusLabel(status?: string | null): string {
+  if (!status) {
+    return "待处理"
+  }
+  return SIGN_STATUS_LABELS[status.toUpperCase()] || "待处理"
+}
 
 /** 解析当前合同绑定的归一化签名区域列表 */
 const contractSignFields = computed<SignFieldItem[]>(() => {
@@ -263,8 +279,9 @@ async function handleConfirmSign() {
       })
 
       if (res.data?.anchorResponse) {
+        const networkLabel = formatChainNetworkLabel(res.data.anchorResponse.chainMode)
         ElMessage.success(
-          `签署完成并已自动上链（${res.data.anchorResponse.chainMode} / 区块 #${res.data.anchorResponse.blockNumber}）`
+          `签署完成并已自动上链（${networkLabel} · 区块 #${res.data.anchorResponse.blockNumber}）`
         )
       } else {
         ElMessage.success(`签署完成，已生成不可变版本 v${res.data?.versionNo ?? "-"}`)
@@ -403,33 +420,29 @@ onMounted(() => {
             title="当前合同未绑定链上锚定模板哈希（自定义发起或待模板发布关联）"
           />
           <el-descriptions :column="1" size="small" border>
-            <el-descriptions-item label="模板哈希 (templateHash)">
-              <div class="mono-text">
-                {{ templateHashDisplay || "-" }}
-              </div>
-              <el-button
+            <el-descriptions-item label="模板哈希">
+              <button
                 v-if="templateHashDisplay"
-                link
-                type="primary"
-                size="small"
-                @click="copyToClipboard(templateHashDisplay, 'templateHash')"
+                type="button"
+                class="hash-chip hash-copy-btn"
+                :title="templateHashDisplay"
+                @click="copyToClipboard(templateHashDisplay, '模板哈希')"
               >
-                复制模板哈希
-              </el-button>
+                {{ formatShortHash(templateHashDisplay, 10, 8) }} · 复制
+              </button>
+              <span v-else class="muted-text">-</span>
             </el-descriptions-item>
-            <el-descriptions-item label="合同定稿哈希 (finalFileHash)">
-              <div class="mono-text">
-                {{ contractHashDisplay || "签署完成后生成" }}
-              </div>
-              <el-button
+            <el-descriptions-item label="合同定稿哈希">
+              <button
                 v-if="contractHashDisplay"
-                link
-                type="primary"
-                size="small"
-                @click="copyToClipboard(contractHashDisplay, 'finalFileHash')"
+                type="button"
+                class="hash-chip hash-copy-btn"
+                :title="contractHashDisplay"
+                @click="copyToClipboard(contractHashDisplay, '定稿哈希')"
               >
-                复制定稿哈希
-              </el-button>
+                {{ formatShortHash(contractHashDisplay, 10, 8) }} · 复制
+              </button>
+              <span v-else class="muted-text">签署完成后生成</span>
             </el-descriptions-item>
           </el-descriptions>
         </el-card>
@@ -440,7 +453,7 @@ onMounted(() => {
           </template>
           <el-descriptions :column="1" size="small" border>
             <el-descriptions-item label="合同编号">
-              {{ contract?.contractNo || "-" }}
+              <span class="mono-text">{{ contract?.contractNo || "-" }}</span>
             </el-descriptions-item>
             <el-descriptions-item label="当前版本">
               v{{ contract?.currentVersionNo || 1 }}
@@ -460,7 +473,7 @@ onMounted(() => {
                   size="small"
                   :type="s.signStatus === 'SIGNED' ? 'success' : s.signStatus === 'REJECTED' ? 'danger' : 'warning'"
                 >
-                  #{{ s.signOrder }} {{ s.signerName }} ({{ s.signStatus }})
+                  #{{ s.signOrder }} {{ s.signerName }} · {{ formatSignStatusLabel(s.signStatus) }}
                 </el-tag>
               </div>
             </el-descriptions-item>
@@ -505,7 +518,9 @@ onMounted(() => {
                 </el-button>
               </div>
             </div>
-            <img :src="signatureDataUrl" alt="手写签名预览" class="sig-preview-img">
+            <div class="sig-preview-paper">
+              <img :src="signatureDataUrl" alt="手写签名预览" class="sig-preview-img">
+            </div>
           </div>
 
           <el-button
@@ -583,25 +598,26 @@ onMounted(() => {
             <el-descriptions-item label="任务完成时间">
               {{ myTask?.completedAt || "-" }}
             </el-descriptions-item>
-            <el-descriptions-item label="区块高度 (blockNumber)">
-              {{ blockchainRecord?.blockNumber ?? "-" }}
+            <el-descriptions-item label="区块高度">
+              {{ blockchainRecord?.blockNumber !== undefined && blockchainRecord?.blockNumber !== null ? `#${blockchainRecord.blockNumber}` : "-" }}
             </el-descriptions-item>
-            <el-descriptions-item label="上链耗时 (pureChainMs / totalApiMs)">
-              {{ blockchainRecord ? `${blockchainRecord.pureChainMs ?? "-"} ms / ${blockchainRecord.totalApiMs ?? "-"} ms` : "-" }}
+            <el-descriptions-item label="上链耗时">
+              <span v-if="blockchainRecord" class="tabular-nums">
+                链上 {{ blockchainRecord.pureChainMs ?? "-" }} ms · 总计 {{ blockchainRecord.totalApiMs ?? "-" }} ms
+              </span>
+              <span v-else>-</span>
             </el-descriptions-item>
-            <el-descriptions-item label="交易哈希 (txHash)">
-              <div class="mono-text">
-                {{ blockchainRecord?.txHash || "-" }}
-              </div>
-              <el-button
+            <el-descriptions-item label="交易哈希">
+              <button
                 v-if="blockchainRecord?.txHash"
-                link
-                type="primary"
-                size="small"
+                type="button"
+                class="hash-chip hash-copy-btn"
+                :title="blockchainRecord.txHash"
                 @click="copyToClipboard(blockchainRecord.txHash, '交易哈希')"
               >
-                复制交易哈希
-              </el-button>
+                {{ formatShortHash(blockchainRecord.txHash, 10, 8) }} · 复制
+              </button>
+              <span v-else class="muted-text">-</span>
             </el-descriptions-item>
           </el-descriptions>
         </el-card>
@@ -668,7 +684,8 @@ onMounted(() => {
   .title {
     margin: 0;
     font-size: 18px;
-    font-weight: 700;
+    font-weight: 600;
+    color: var(--z-ink);
   }
 }
 
@@ -691,7 +708,8 @@ onMounted(() => {
 
 .panel-title {
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
+  color: var(--z-ink);
 }
 
 .signer-chips {
@@ -710,20 +728,27 @@ onMounted(() => {
 .sig-preview {
   margin-top: 4px;
   padding: 10px 12px;
-  border-radius: 6px;
+  border-radius: var(--z-radius-sm);
   border: 1px solid var(--z-border);
-  background-color: #ffffff;
+  background-color: var(--z-bg);
 
   &-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
   }
 
   &-label {
     font-size: 12px;
-    color: var(--el-text-color-secondary);
+    color: var(--z-ink-muted);
+  }
+
+  &-paper {
+    padding: 8px;
+    border-radius: var(--z-radius-sm);
+    border: 1px solid var(--z-paper-border);
+    background-color: var(--z-paper-bg);
   }
 
   &-img {
@@ -759,9 +784,17 @@ onMounted(() => {
   margin-top: 10px;
 }
 
-.mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+.hash-copy-btn {
+  border: none;
+  cursor: pointer;
+
+  &:hover {
+    opacity: 0.82;
+  }
+}
+
+.muted-text {
   font-size: 12px;
-  word-break: break-all;
+  color: var(--z-ink-muted);
 }
 </style>

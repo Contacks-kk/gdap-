@@ -2,9 +2,11 @@
 import type {
   ContractDetailPayload,
   ContractTimelineItem,
+  ContractVersionItem,
   EvidenceItem,
   SealItem,
-  SignRecordItem
+  SignRecordItem,
+  VerifyResponseItem
 } from "@@/types/domain"
 import { createAmendmentApi } from "@@/apis/amendments"
 import {
@@ -19,31 +21,39 @@ import {
 import { executeSignTaskApi, sealSignTaskApi } from "@@/apis/employee"
 import { getContractEvidenceHistoryApi } from "@@/apis/evidences"
 import { getSealsApi } from "@@/apis/seals"
-import ChainModeBadge from "@@/components/ChainModeBadge/index.vue"
+import { verifyContractFileApi, verifyPublicContractFileApi } from "@@/apis/verifier"
 import PdfPreviewer from "@@/components/PdfPreviewer/index.vue"
+import IterationTimeline from "@@/components/IterationTimeline/index.vue"
 import SignaturePad from "@@/components/SignaturePad/index.vue"
 import StatusTag from "@@/components/StatusTag/index.vue"
-import { copyToClipboard, formatShortHash } from "@@/utils/crypto"
+import { buildContractIterations } from "@@/utils/contract-iterations"
+import { formatContractType } from "@@/utils/contract-labels"
+import { computeFileSha256 } from "@@/utils/crypto"
 import {
+  ArrowDown,
   ArrowLeft,
+  CircleCheckFilled,
   Connection,
   Delete,
+  DocumentChecked,
   Download,
   Edit,
   EditPen,
   Position,
   Refresh,
-  Stamp
+  Stamp,
+  WarningFilled
 } from "@element-plus/icons-vue"
 import { ElMessageBox } from "element-plus"
 import { useUserStore } from "@/pinia/stores/user"
+import EvidenceCertificateDialog from "./components/EvidenceCertificateDialog.vue"
+import VersionDiffDialog from "./components/VersionDiffDialog.vue"
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
 const contractId = computed(() => String(route.params.id || ""))
-const activeTab = ref<"pdf" | "timeline" | "versions" | "signers" | "tasks" | "records">("pdf")
 
 const historicalOrgId = computed<number | null>(() => {
   const raw = route.query.orgId
@@ -67,8 +77,8 @@ const historicalOrgName = computed(() => {
   return matched?.orgName || `历史组织 #${historicalOrgId.value}`
 })
 
-const isManagerView = computed(() => {
-  return !isHistoricalReadonly.value && userStore.permissions.includes("contract:view_all")
+const isFromOriginal = computed(() => {
+  return route.query.from === "original" && Boolean(detail.value?.templateId)
 })
 
 const loading = ref(false)
@@ -82,10 +92,13 @@ const seals = ref<SealItem[]>([])
 const detail = computed(() => payload.value?.contract || null)
 const signers = computed(() => payload.value?.signers || [])
 const versions = computed(() => payload.value?.versions || [])
+const amendments = computed(() => payload.value?.amendments || [])
 const signTasks = computed(() => payload.value?.tasks || [])
 const blockchainRecord = computed(() => payload.value?.blockchainRecord || null)
 
 const selectedVersionNo = ref<number>(1)
+const selectedIterSeq = ref<number>(1)
+const docViewMode = ref<"signed" | "original">("signed")
 const pdfLoading = ref(false)
 const pdfError = ref("")
 const pdfSource = ref<Blob | null>(null)
@@ -93,7 +106,17 @@ const pdfSource = ref<Blob | null>(null)
 const submitting = ref(false)
 const anchoring = ref(false)
 
-// 当前用户的待签署任务
+// 实时三步验签状态（0=未开始, 1=计算本地指纹, 2=调用链上核验, 3=完成）
+const verifying = ref(false)
+const verifyStep = ref<0 | 1 | 2 | 3>(0)
+const verifyError = ref("")
+const verifyResult = ref<VerifyResponseItem | null>(null)
+const localComputedHash = ref("")
+
+// 弹窗态
+const certDialogVisible = ref(false)
+const diffDialogVisible = ref(false)
+
 const myPendingTask = computed(() => {
   if (isHistoricalReadonly.value) {
     return null
@@ -105,7 +128,6 @@ const myPendingTask = computed(() => {
   return signTasks.value.find(t => t.assigneeUserId === uid && t.taskStatus === "PENDING") || null
 })
 
-// 可供企业盖章的待处理任务（优先本人任务，其次首个待处理任务）
 const sealableTask = computed(() => {
   if (isHistoricalReadonly.value) {
     return null
@@ -154,13 +176,135 @@ const canRevoke = computed(() => {
   return Boolean(st && st !== "SIGNED" && st !== "ON_CHAIN" && st !== "REVOKED" && detail.value?.chainStatus !== "CONFIRMED")
 })
 
-const templateHashDisplay = computed(() => {
+const templateHashValue = computed(() => {
   return detail.value?.templateHash || blockchainRecord.value?.templateHash || ""
 })
 
-const finalFileHashDisplay = computed(() => {
+const finalFileHashValue = computed(() => {
   return detail.value?.finalFileHash || blockchainRecord.value?.fileHash || ""
 })
+
+const sortedVersions = computed<ContractVersionItem[]>(() => {
+  return [...versions.value].sort((a, b) => a.versionNo - b.versionNo)
+})
+
+// 按签约轮次合并底层版本记录为无箭头迭代轨道数据（最新在前）
+const iterations = computed(() => {
+  return buildContractIterations(versions.value, amendments.value, signers.value, signRecords.value)
+})
+
+const activeIteration = computed(() => {
+  return iterations.value.find(item => item.seq === selectedIterSeq.value) || iterations.value[0] || null
+})
+
+const activeFileLabel = computed(() => {
+  if (!activeIteration.value) {
+    return detail.value ? `${detail.value.contractNo}.pdf` : "合同.pdf"
+  }
+  const suffix = docViewMode.value === "signed"
+    ? (activeIteration.value.isFinalized ? "已签定稿" : "待签最新稿")
+    : "合同原件"
+  return `${detail.value?.contractNo || `contract_${contractId.value}`}_迭代${activeIteration.value.seq}_${suffix}.pdf`
+})
+
+const trustCardState = computed<"verified" | "danger" | "pending">(() => {
+  if (verifyResult.value) {
+    if (verifyResult.value.verifyResult === "MATCHED") {
+      return "verified"
+    }
+    if (verifyResult.value.verifyResult === "TAMPERED" || verifyResult.value.verifyResult === "CHAIN_MISMATCH") {
+      return "danger"
+    }
+  }
+  if (detail.value?.chainStatus === "CONFIRMED" || blockchainRecord.value?.chainStatus === "CONFIRMED") {
+    return "verified"
+  }
+  return "pending"
+})
+
+const trustHeadline = computed(() => {
+  if (verifyResult.value) {
+    if (verifyResult.value.verifyResult === "MATCHED") {
+      return "实时核验通过 · 文件未被篡改"
+    }
+    if (verifyResult.value.verifyResult === "TAMPERED" || verifyResult.value.verifyResult === "CHAIN_MISMATCH") {
+      return "警告：文件数字指纹不一致"
+    }
+    return "暂未在链上匹配到存证"
+  }
+  if (trustCardState.value === "verified") {
+    return "区块链存证核验通过 · 未被篡改"
+  }
+  return "当前合同尚未定稿上链"
+})
+
+const trustSubline = computed(() => {
+  if (verifyResult.value?.verifyResult === "MATCHED") {
+    const blk = verifyResult.value.blockNumber ?? blockchainRecord.value?.blockNumber
+    const ms = verifyResult.value.pureVerifyMs ?? verifyResult.value.totalApiMs
+    return `链上区块 ${blk !== undefined && blk !== null ? `#${blk}` : "-"} 核验一致${ms !== undefined && ms !== null ? ` · 耗时 ${ms}ms` : ""}`
+  }
+  if (blockchainRecord.value?.anchoredAt) {
+    const blk = blockchainRecord.value.blockNumber
+    return `已于 ${blockchainRecord.value.anchoredAt} 存证（区块 #${blk ?? "-"}）`
+  }
+  return "完成各方签署后自动上链存证，锁定防篡改指纹。"
+})
+
+/** 将签章类型枚举映射为中文名称 */
+function formatSealTypeLabel(sealType?: string | null): string {
+  const map: Record<string, string> = {
+    OFFICIAL: "企业公章",
+    CONTRACT: "合同专用章",
+    LEGAL_REP: "法人名章",
+    PERSONAL_SIGN: "手写签名章"
+  }
+  if (!sealType) {
+    return "印章"
+  }
+  return map[sealType.toUpperCase()] || "印章"
+}
+
+/** 选中某次迭代后，默认优先预览该轮签约后定稿合同 */
+function handleSelectIteration(seq: number) {
+  const matched = iterations.value.find(item => item.seq === seq)
+  if (!matched) {
+    return
+  }
+  selectedIterSeq.value = matched.seq
+  docViewMode.value = "signed"
+  loadContractPdf(matched.signedVersion.versionNo)
+}
+
+/** 在当前迭代内切换预览「已签定稿」或「合同原件」 */
+function handleSwitchDocView(mode: "signed" | "original") {
+  if (!activeIteration.value) {
+    return
+  }
+  if (mode === "original" && !activeIteration.value.hasDistinctOriginal) {
+    ElMessage.info("当前迭代仅有一份文件，暂无独立原件")
+    return
+  }
+  docViewMode.value = mode
+  const targetVersionNo = mode === "signed"
+    ? activeIteration.value.signedVersion.versionNo
+    : activeIteration.value.originalVersion.versionNo
+  loadContractPdf(targetVersionNo)
+}
+
+/** 响应下载下拉选项（当前迭代签约合同 / 对应原件模板） */
+function handleDownloadChoice(kind: string | number | object) {
+  const mode: "signed" | "original" = kind === "original" ? "original" : "signed"
+  if (!activeIteration.value) {
+    handleDownloadVersion(selectedVersionNo.value)
+    return
+  }
+  const targetVer = mode === "signed"
+    ? activeIteration.value.signedVersion.versionNo
+    : activeIteration.value.originalVersion.versionNo
+  const suffix = mode === "signed" ? "已签定稿" : "合同原件"
+  handleDownloadVersion(targetVer, `${detail.value?.contractNo || `contract_${contractId.value}`}_迭代${activeIteration.value.seq}_${suffix}.pdf`)
+}
 
 /** 加载合同聚合详情、时间线、存证链表、印章与签署记录 */
 async function loadContractOverview() {
@@ -170,6 +314,10 @@ async function loadContractOverview() {
 
   loading.value = true
   loadError.value = ""
+  verifyResult.value = null
+  verifyStep.value = 0
+  verifyError.value = ""
+
   try {
     const orgOpts = historicalOrgId.value
       ? {
@@ -196,9 +344,16 @@ async function loadContractOverview() {
     evidenceHistory.value = Array.isArray(historyRes.data) ? historyRes.data : []
     seals.value = Array.isArray(sealRes.data) ? sealRes.data : []
 
-    const latestNo = detailRes.data?.contract?.currentVersionNo || 1
-    selectedVersionNo.value = latestNo
-    loadContractPdf(latestNo)
+    const latestIter = iterations.value[0]
+    if (latestIter) {
+      selectedIterSeq.value = latestIter.seq
+      docViewMode.value = "signed"
+      loadContractPdf(latestIter.signedVersion.versionNo)
+    } else {
+      const latestNo = detailRes.data?.contract?.currentVersionNo || 1
+      selectedVersionNo.value = latestNo
+      loadContractPdf(latestNo)
+    }
   } catch (error) {
     payload.value = null
     signRecords.value = []
@@ -224,8 +379,7 @@ async function loadContractPdf(versionNo = selectedVersionNo.value) {
           orgId: historicalOrgId.value
         }
       : undefined
-    const blob = await fetchContractVersionPdfBlobApi(contractId.value, versionNo, orgOpts)
-    pdfSource.value = blob
+    pdfSource.value = await fetchContractVersionPdfBlobApi(contractId.value, versionNo, orgOpts)
   } catch (error) {
     pdfSource.value = null
     pdfError.value = error instanceof Error ? error.message : "暂未拉取到该版本合同 PDF 文件"
@@ -235,7 +389,7 @@ async function loadContractPdf(versionNo = selectedVersionNo.value) {
 }
 
 /** 下载指定版本合同 PDF */
-async function handleDownloadVersion(versionNo: number) {
+async function handleDownloadVersion(versionNo: number, customFileName?: string) {
   if (!contractId.value) {
     return
   }
@@ -249,7 +403,7 @@ async function handleDownloadVersion(versionNo: number) {
     const objectUrl = URL.createObjectURL(blob)
     const link = document.createElement("a")
     link.href = objectUrl
-    link.download = `${detail.value?.contractNo || `contract_${contractId.value}`}_v${versionNo}.pdf`
+    link.download = customFileName || `${detail.value?.contractNo || `contract_${contractId.value}`}_v${versionNo}.pdf`
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
@@ -259,10 +413,55 @@ async function handleDownloadVersion(versionNo: number) {
   }
 }
 
-/** 切换并预览指定版本 PDF */
-function previewVersion(versionNo: number) {
-  activeTab.value = "pdf"
-  loadContractPdf(versionNo)
+/** 执行真实三步实时验签：重算 PDF SHA-256 并调后端核对链上记录 */
+async function handleLiveVerify() {
+  if (!detail.value || verifying.value) {
+    return
+  }
+
+  verifying.value = true
+  verifyError.value = ""
+  verifyResult.value = null
+  localComputedHash.value = ""
+  verifyStep.value = 1
+
+  try {
+    const targetVersion = detail.value.currentVersionNo || selectedVersionNo.value
+    const orgOpts = historicalOrgId.value
+      ? {
+          orgId: historicalOrgId.value
+        }
+      : undefined
+    const blob = await fetchContractVersionPdfBlobApi(contractId.value, targetVersion, orgOpts)
+    const fileName = `${detail.value.contractNo}_v${targetVersion}.pdf`
+    const file = new File([blob], fileName, {
+      type: "application/pdf"
+    })
+
+    // 步骤 1：浏览器本地重算真实 PDF SHA-256 指纹
+    localComputedHash.value = await computeFileSha256(file)
+    verifyStep.value = 2
+
+    // 步骤 2：调用后端验真接口与链上存证交叉比对
+    const numericId = Number(contractId.value)
+    const verifyOpts = Number.isInteger(numericId) && numericId > 0
+      ? {
+          contractId: numericId
+        }
+      : {
+          contractNo: detail.value.contractNo
+        }
+    const res = isHistoricalReadonly.value
+      ? await verifyPublicContractFileApi(file, verifyOpts)
+      : await verifyContractFileApi(file, verifyOpts)
+
+    verifyResult.value = res.data || null
+    verifyStep.value = 3
+  } catch (error) {
+    verifyError.value = error instanceof Error ? error.message : "实时验签失败，请稍后重试"
+  } finally {
+    verifying.value = false
+  }
 }
 
 /** 提交草稿合同进入顺序签署流程 */
@@ -316,9 +515,7 @@ async function handleAnchorEvidence() {
   anchoring.value = true
   try {
     const res = await anchorContractEvidenceApi(contractId.value)
-    ElMessage.success(
-      `上链存证成功（模式：${res.data?.chainMode || "未知"}，区块 #${res.data?.blockNumber ?? "-"}）`
-    )
+    ElMessage.success(`上链存证成功（区块 #${res.data?.blockNumber ?? "-"}）`)
     loadContractOverview()
   } catch {
     // 拦截器已统一提示
@@ -347,7 +544,7 @@ async function handleConfirmAmend() {
       reason: amendReason.value.trim(),
       diffSummaryJson: amendSummary.value.trim() || undefined
     })
-    ElMessage.success("变更协议已发起，可在「合同管理 - 待办盖章与变更」中盖章")
+    ElMessage.success("变更协议已发起，可在「合同管理」中完成盖章")
     amendDialogVisible.value = false
     loadContractOverview()
   } catch {
@@ -357,7 +554,7 @@ async function handleConfirmAmend() {
   }
 }
 
-/** 返回合同管理页或所属原件人员列表 */
+/** 返回合同管理页、历史组织或所属原件人员列表 */
 function goBack() {
   if (historicalOrgId.value) {
     router.push({
@@ -368,7 +565,7 @@ function goBack() {
     })
     return
   }
-  if (isManagerView.value && detail.value?.templateId) {
+  if (isFromOriginal.value && detail.value?.templateId) {
     router.push(`/contracts/originals/${detail.value.templateId}/participants`)
     return
   }
@@ -434,30 +631,29 @@ async function submitInlineSign() {
   }
 }
 
-/** 根据签署人 ID 获取展示姓名 */
-function resolveSignerName(signerId: number) {
-  const matched = signers.value.find(item => item.id === signerId)
-  return matched ? `${matched.signerName} (${matched.signerRole})` : `签署人 #${signerId}`
-}
-
 onMounted(() => {
   loadContractOverview()
 })
 </script>
 
 <template>
-  <div class="app-container">
+  <div class="app-container detail-page">
     <el-breadcrumb separator="/" class="mb-3">
-      <el-breadcrumb-item :to="historicalOrgId ? { path: '/contracts', query: { orgId: String(historicalOrgId) } } : { path: '/contracts' }">
+      <template v-if="isFromOriginal && detail?.templateId">
+        <el-breadcrumb-item :to="{ path: '/contracts/originals' }">
+          原件管理
+        </el-breadcrumb-item>
+        <el-breadcrumb-item :to="{ path: `/contracts/originals/${detail.templateId}/participants` }">
+          签署人员列表
+        </el-breadcrumb-item>
+      </template>
+      <el-breadcrumb-item
+        v-else
+        :to="historicalOrgId ? { path: '/contracts', query: { orgId: String(historicalOrgId) } } : { path: '/contracts' }"
+      >
         合同管理
       </el-breadcrumb-item>
-      <el-breadcrumb-item
-        v-if="isManagerView && detail?.templateId"
-        :to="{ path: `/contracts/originals/${detail.templateId}/participants` }"
-      >
-        签署人员列表
-      </el-breadcrumb-item>
-      <el-breadcrumb-item>{{ detail?.contractNo || `合同 #${contractId}` }}</el-breadcrumb-item>
+      <el-breadcrumb-item>{{ detail?.title || `合同 #${contractId}` }}</el-breadcrumb-item>
     </el-breadcrumb>
 
     <div class="top-bar">
@@ -469,7 +665,6 @@ onMounted(() => {
           {{ detail?.title || `合同详情 #${contractId}` }}
         </h2>
         <StatusTag v-if="detail?.status" kind="contract" :value="detail.status" />
-        <ChainModeBadge v-if="detail" :mode="blockchainRecord?.chainMode || null" />
       </div>
       <div class="top-actions">
         <el-button :icon="Refresh" :loading="loading" @click="loadContractOverview">
@@ -493,7 +688,7 @@ onMounted(() => {
           企业盖章
         </el-button>
         <el-button v-if="myPendingTask" type="primary" plain :icon="EditPen" @click="openInlineSignDialog">
-          手写签署 (#{{ myPendingTask.signOrder }})
+          手写签署
         </el-button>
         <el-button
           v-if="canAmend"
@@ -519,12 +714,22 @@ onMounted(() => {
       </div>
     </div>
 
+    <div v-if="detail" class="meta-strip">
+      <span>类型：<strong>{{ formatContractType(detail.contractType) }}</strong></span>
+      <span class="meta-dot">·</span>
+      <span>编号：<span class="mono-text">{{ detail.contractNo }}</span></span>
+      <span class="meta-dot">·</span>
+      <span>有效期：<strong>{{ detail.effectiveDate || "-" }} 至 {{ detail.expireDate || "-" }}</strong></span>
+      <span class="meta-dot">·</span>
+      <span>签约迭代：<strong>共 {{ iterations.length || 1 }} 次<template v-if="activeIteration">（当前 #{{ activeIteration.seq }} · {{ activeIteration.label }}）</template></strong></span>
+    </div>
+
     <el-alert
       v-if="isHistoricalReadonly"
       type="info"
       show-icon
       :closable="false"
-      class="mb-4"
+      class="mb-3"
       :title="`当前为历史离职组织「${historicalOrgName || '已离职组织'}」只读存档视图，仅支持查阅与下载历史文件。`"
     />
 
@@ -533,292 +738,191 @@ onMounted(() => {
       type="error"
       show-icon
       :closable="false"
-      class="mb-4"
+      class="mb-3"
       :title="`无法加载合同详情：${loadError}`"
     />
 
-    <el-card v-loading="loading" shadow="never" class="mb-4">
-      <div class="hash-compare-strip mb-4">
-        <div class="hash-card">
-          <div class="hash-card-label">
-            源模板锚定哈希 (templateHash)
-          </div>
-          <div class="hash-card-val mono-text">
-            {{ templateHashDisplay || "未关联已发布锚定模板" }}
-          </div>
-          <el-button
-            v-if="templateHashDisplay"
-            link
-            type="primary"
-            size="small"
-            @click="copyToClipboard(templateHashDisplay, 'templateHash')"
-          >
-            复制 templateHash
-          </el-button>
-        </div>
-        <div class="hash-arrow">
-          →
-        </div>
-        <div class="hash-card hash-card--final">
-          <div class="hash-card-label">
-            定稿合同文件哈希 (finalFileHash)
-          </div>
-          <div class="hash-card-val mono-text">
-            {{ finalFileHashDisplay || "暂未定稿" }}
-          </div>
-          <el-button
-            v-if="finalFileHashDisplay"
-            link
-            type="primary"
-            size="small"
-            @click="copyToClipboard(finalFileHashDisplay, 'finalFileHash')"
-          >
-            复制 finalFileHash
-          </el-button>
-        </div>
-      </div>
-
-      <el-descriptions :column="3" border>
-        <el-descriptions-item label="合同编号">
-          {{ detail?.contractNo || "-" }}
-        </el-descriptions-item>
-        <el-descriptions-item label="合同类型 / 业务类型">
-          {{ detail?.contractType || "-" }} / {{ detail?.bizType || "CONTRACT_SIGN" }}
-        </el-descriptions-item>
-        <el-descriptions-item label="当前版本">
-          v{{ detail?.currentVersionNo || 1 }}
-        </el-descriptions-item>
-        <el-descriptions-item label="合同有效期">
-          {{ detail?.effectiveDate || "-" }} 至 {{ detail?.expireDate || "-" }}
-        </el-descriptions-item>
-        <el-descriptions-item label="存证状态">
-          <StatusTag kind="evidence" :value="detail?.chainStatus" />
-        </el-descriptions-item>
-        <el-descriptions-item label="区块高度">
-          {{ blockchainRecord?.blockNumber ?? "-" }}
-        </el-descriptions-item>
-        <el-descriptions-item label="最新存证编号 (evidenceId)">
-          {{ blockchainRecord?.evidenceId || "-" }}
-        </el-descriptions-item>
-        <el-descriptions-item label="前序存证 (prevEvidenceId)" :span="2">
-          <span class="mono-text">{{ blockchainRecord?.prevEvidenceId || "创世节点（无前序）" }}</span>
-        </el-descriptions-item>
-        <el-descriptions-item label="链上交易哈希 (txHash)" :span="2">
-          <div class="hash-row">
-            <span class="mono-text">{{ blockchainRecord?.txHash || "暂未上链" }}</span>
-            <el-button
-              v-if="blockchainRecord?.txHash"
-              link
-              type="primary"
-              @click="copyToClipboard(blockchainRecord.txHash, '交易哈希')"
-            >
-              复制
-            </el-button>
-          </div>
-        </el-descriptions-item>
-        <el-descriptions-item label="存证时间">
-          {{ blockchainRecord?.anchoredAt || "-" }}
-        </el-descriptions-item>
-      </el-descriptions>
-    </el-card>
-
-    <el-card shadow="never">
-      <el-tabs v-model="activeTab">
-        <el-tab-pane label="合同 PDF 在线预览" name="pdf">
+    <div v-loading="loading" class="workbench-grid">
+      <!-- 左栏：专注合同 PDF 正文阅读 -->
+      <section class="left-reader">
+        <el-card shadow="never" class="reader-card">
           <div class="pdf-version-bar">
             <div class="version-left">
-              <span>预览版本：</span>
-              <el-select v-model="selectedVersionNo" size="small" style="width: 240px" @change="loadContractPdf">
-                <el-option
-                  v-for="v in versions"
-                  :key="v.id"
-                  :label="`v${v.versionNo} · ${v.versionStage}${v.isFinal === 1 ? ' (定稿)' : ''}`"
-                  :value="v.versionNo"
-                />
-              </el-select>
+              <div class="doc-seg-switch" role="tablist" aria-label="文档视图切换">
+                <button
+                  type="button"
+                  class="doc-seg-btn"
+                  :class="{ 'is-active': docViewMode === 'signed' }"
+                  @click="handleSwitchDocView('signed')"
+                >
+                  {{ activeIteration && !activeIteration.isFinalized ? "待签最新稿" : "已签定稿" }}
+                </button>
+                <button
+                  type="button"
+                  class="doc-seg-btn"
+                  :class="{ 'is-active': docViewMode === 'original' }"
+                  :disabled="!activeIteration?.hasDistinctOriginal"
+                  @click="handleSwitchDocView('original')"
+                >
+                  合同原件
+                </button>
+              </div>
+              <el-tooltip
+                :disabled="sortedVersions.length >= 2"
+                content="至少存在两个版本时可对比差异"
+                placement="top"
+              >
+                <span>
+                  <el-button
+                    size="small"
+                    :disabled="sortedVersions.length < 2"
+                    @click="diffDialogVisible = true"
+                  >
+                    对比差异
+                  </el-button>
+                </span>
+              </el-tooltip>
             </div>
-            <el-button type="primary" plain size="small" :icon="Download" @click="handleDownloadVersion(selectedVersionNo)">
-              下载 v{{ selectedVersionNo }} PDF
-            </el-button>
+            <el-dropdown trigger="click" @command="(cmd) => handleDownloadChoice(cmd)">
+              <el-button type="primary" plain size="small" :icon="Download">
+                下载文件
+                <el-icon class="el-icon--right">
+                  <ArrowDown />
+                </el-icon>
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="signed">
+                    当前迭代签约合同（PDF）
+                  </el-dropdown-item>
+                  <el-dropdown-item command="original" :disabled="!activeIteration?.hasDistinctOriginal">
+                    对应合同原件 / 模板（PDF）
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </div>
+
           <PdfPreviewer
             :source="pdfSource"
-            :file-name="detail ? `${detail.contractNo}_v${selectedVersionNo}.pdf` : '合同.pdf'"
+            :file-name="activeFileLabel"
             :loading="pdfLoading"
             :error-message="pdfError"
             @retry="loadContractPdf(selectedVersionNo)"
           />
-        </el-tab-pane>
+        </el-card>
+      </section>
 
-        <el-tab-pane :label="`签约与修改历史 (${timeline.length || evidenceHistory.length})`" name="timeline">
-          <el-empty v-if="timeline.length === 0 && evidenceHistory.length === 0" description="暂无存证链表事件" />
-          <el-timeline v-if="timeline.length > 0" class="mt-2">
-            <el-timeline-item
-              v-for="(node, idx) in timeline"
-              :key="node.id || idx"
-              :timestamp="node.createdAt || ''"
-              placement="top"
-              type="primary"
+      <!-- 右栏：常驻粘性安全验签、签署进度与版本溯源 -->
+      <aside class="right-rail">
+        <!-- 卡片 1：安全验签状态 -->
+        <div class="trust-card" :class="`trust-card--${trustCardState}`">
+          <div class="trust-head">
+            <span class="trust-icon-wrap">
+              <el-icon v-if="trustCardState === 'verified'">
+                <CircleCheckFilled />
+              </el-icon>
+              <el-icon v-else>
+                <WarningFilled />
+              </el-icon>
+            </span>
+            <div class="trust-copy">
+              <div class="trust-title">
+                {{ trustHeadline }}
+              </div>
+              <div class="trust-sub">
+                {{ trustSubline }}
+              </div>
+            </div>
+          </div>
+
+          <div class="trust-actions">
+            <el-button
+              size="small"
+              class="trust-btn-outline"
+              :loading="verifying"
+              @click="handleLiveVerify"
             >
-              <el-card shadow="never" class="timeline-card">
-                <div class="timeline-head">
-                  <span class="timeline-title">
-                    <el-tag v-if="node.versionNo" size="small" type="success" class="mr-1">v{{ node.versionNo }}</el-tag>
-                    {{ node.title || node.eventType || node.bizType || "存证节点" }}
-                  </span>
-                  <div class="timeline-tags">
-                    <el-tag v-if="node.bizType" size="small" effect="plain">
-                      {{ node.bizType }}
-                    </el-tag>
-                    <ChainModeBadge v-if="node.chainMode" :mode="node.chainMode" />
-                  </div>
-                </div>
-                <p v-if="node.description" class="timeline-desc">
-                  {{ node.description }}
-                </p>
-                <div class="timeline-meta mono-text">
-                  <span v-if="node.evidenceId">evidenceId: {{ node.evidenceId }}</span>
-                  <span v-if="node.prevEvidenceId">prev: {{ formatShortHash(node.prevEvidenceId, 8, 5) }}</span>
-                  <span v-if="node.fileHash">hash: {{ formatShortHash(node.fileHash, 8, 6) }}</span>
-                  <span v-if="node.blockNumber !== undefined && node.blockNumber !== null">block #{{ node.blockNumber }}</span>
-                </div>
-              </el-card>
-            </el-timeline-item>
-          </el-timeline>
+              {{ verifyStep === 3 && verifyResult?.verifyResult === 'MATCHED' ? '再次实时验签' : '一键实时验签' }}
+            </el-button>
+            <el-button
+              size="small"
+              type="primary"
+              class="trust-btn-solid"
+              :icon="DocumentChecked"
+              @click="certDialogVisible = true"
+            >
+              查看存证证书
+            </el-button>
+          </div>
 
-          <template v-if="evidenceHistory.length > 0">
-            <el-divider content-position="left">
-              链上历史存证链表 (GET /api/blockchain/contracts/{{ contractId }}/history)
-            </el-divider>
-            <el-table :data="evidenceHistory" stripe size="small">
-              <el-table-column prop="evidenceId" label="存证编号" width="175" />
-              <el-table-column prop="prevEvidenceId" label="前序存证 ID" width="165">
-                <template #default="{ row }">
-                  <span class="mono-text">{{ row.prevEvidenceId || "创世节点" }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column prop="bizType" label="业务类型" width="135" />
-              <el-table-column label="模式" width="130">
-                <template #default="{ row }">
-                  <ChainModeBadge :mode="row.chainMode" />
-                </template>
-              </el-table-column>
-              <el-table-column prop="blockNumber" label="区块" width="90" />
-              <el-table-column label="交易哈希" min-width="155">
-                <template #default="{ row }">
-                  <span class="mono-text">{{ formatShortHash(row.txHash) }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column prop="anchoredAt" label="上链时间" width="160" />
-            </el-table>
-          </template>
-        </el-tab-pane>
+          <div v-if="verifyStep > 0 || verifyError" class="verify-steps">
+            <div class="verify-step" :class="{ 'is-done': verifyStep >= 2 || Boolean(localComputedHash) }">
+              <span>{{ verifyStep >= 2 || localComputedHash ? '✓' : '•' }}</span>
+              <span>计算当前 PDF 文件数字指纹 (SHA-256)</span>
+            </div>
+            <div
+              class="verify-step"
+              :class="{ 'is-done': verifyStep === 3 && !verifyError, 'is-fail': Boolean(verifyError) }"
+            >
+              <span>{{ verifyStep === 3 && !verifyError ? '✓' : (verifyError ? '×' : '•') }}</span>
+              <span>查询联盟链存证记录并交叉比对</span>
+            </div>
+            <div
+              v-if="verifyStep === 3 && verifyResult"
+              class="verify-step"
+              :class="{ 'is-done': verifyResult.verifyResult === 'MATCHED', 'is-fail': verifyResult.verifyResult !== 'MATCHED' }"
+            >
+              <span>{{ verifyResult.verifyResult === 'MATCHED' ? '✓' : '!' }}</span>
+              <span>
+                {{ verifyResult.verifyResult === 'MATCHED'
+                  ? '指纹完全一致，文件未经篡改'
+                  : (verifyResult.detailMessage || '文件指纹未通过核验') }}
+              </span>
+            </div>
+            <div v-if="verifyError" class="verify-err">
+              {{ verifyError }}
+            </div>
+          </div>
+        </div>
 
-        <el-tab-pane :label="`合同版本历史 (${versions.length})`" name="versions">
-          <el-table :data="versions" stripe empty-text="暂无版本记录">
-            <el-table-column label="版本号" width="95">
-              <template #default="{ row }">
-                v{{ row.versionNo }}
-                <el-tag v-if="row.isFinal === 1" type="success" size="small" class="ml-1">
-                  定稿
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="versionStage" label="阶段" width="165" />
-            <el-table-column prop="fileName" label="文件名" min-width="180" />
-            <el-table-column label="版本文件哈希" min-width="230">
-              <template #default="{ row }">
-                <el-button link type="primary" @click="copyToClipboard(row.fileHash, '版本哈希')">
-                  <span class="mono-text">{{ row.fileHash }}</span>
-                </el-button>
-              </template>
-            </el-table-column>
-            <el-table-column label="上链状态" width="110">
-              <template #default="{ row }">
-                <StatusTag kind="evidence" :value="row.chainStatus" />
-              </template>
-            </el-table-column>
-            <el-table-column prop="createdAt" label="生成时间" width="165" />
-            <el-table-column label="操作" width="130" fixed="right">
-              <template #default="{ row }">
-                <el-button link type="primary" @click="previewVersion(row.versionNo)">
-                  预览
-                </el-button>
-                <el-button link type="success" @click="handleDownloadVersion(row.versionNo)">
-                  下载
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-tab-pane>
+        <!-- 合并后的签约迭代轨道（无箭头实线直连靶心圆环与实心圆点）+ 选中迭代双方 -->
+        <IterationTimeline
+          :iterations="iterations"
+          :selected-seq="activeIteration?.seq || 1"
+          :doc-view-mode="docViewMode"
+          :can-diff="sortedVersions.length >= 2"
+          @select="handleSelectIteration"
+          @toggle-doc-view="handleSwitchDocView"
+          @diff="diffDialogVisible = true"
+        />
+      </aside>
+    </div>
 
-        <el-tab-pane :label="`有序签署人 (${signers.length})`" name="signers">
-          <el-table :data="signers" stripe empty-text="暂无签署人配置">
-            <el-table-column label="顺序" width="80">
-              <template #default="{ row }">
-                #{{ row.signOrder }}
-              </template>
-            </el-table-column>
-            <el-table-column prop="signerName" label="签署人姓名" width="140" />
-            <el-table-column prop="signerRole" label="签署角色" width="130" />
-            <el-table-column prop="userId" label="关联用户 ID" width="120" />
-            <el-table-column prop="signerPhone" label="联系电话" width="140" />
-            <el-table-column label="签署状态" width="110">
-              <template #default="{ row }">
-                <StatusTag kind="signer" :value="row.signStatus" />
-              </template>
-            </el-table-column>
-            <el-table-column prop="signDeadline" label="截止时间" width="170" />
-            <el-table-column prop="signedAt" label="签署时间" width="170" />
-          </el-table>
-        </el-tab-pane>
+    <EvidenceCertificateDialog
+      v-model="certDialogVisible"
+      :contract="detail"
+      :blockchain-record="blockchainRecord"
+      :evidence-history="evidenceHistory"
+      :template-hash="templateHashValue"
+      :final-file-hash="finalFileHashValue"
+    />
 
-        <el-tab-pane :label="`签署任务队列 (${signTasks.length})`" name="tasks">
-          <el-table :data="signTasks" stripe empty-text="尚未发起签署任务">
-            <el-table-column prop="taskNo" label="任务编号" min-width="180" />
-            <el-table-column label="顺位" width="75">
-              <template #default="{ row }">
-                #{{ row.signOrder }}
-              </template>
-            </el-table-column>
-            <el-table-column label="签署人" min-width="160">
-              <template #default="{ row }">
-                {{ resolveSignerName(row.signerId) }}
-              </template>
-            </el-table-column>
-            <el-table-column label="任务状态" width="130">
-              <template #default="{ row }">
-                <StatusTag kind="task" :value="row.taskStatus" />
-              </template>
-            </el-table-column>
-            <el-table-column prop="dueAt" label="截止时间" width="170" />
-            <el-table-column prop="completedAt" label="完成时间" width="170" />
-          </el-table>
-        </el-tab-pane>
-
-        <el-tab-pane :label="`签署执行记录 (${signRecords.length})`" name="records">
-          <el-table :data="signRecords" stripe empty-text="暂无签署执行留痕">
-            <el-table-column prop="signAction" label="动作" width="100" />
-            <el-table-column prop="signType" label="方式" width="130" />
-            <el-table-column prop="userId" label="操作用户 ID" width="110" />
-            <el-table-column prop="clientIp" label="客户端 IP" width="135" />
-            <el-table-column label="签署后文件哈希" min-width="220">
-              <template #default="{ row }">
-                <span class="mono-text">{{ row.signedFileHash || "-" }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="signComment" label="备注 / 拒签理由" min-width="160" />
-            <el-table-column prop="signedAt" label="执行时间" width="170" />
-          </el-table>
-        </el-tab-pane>
-      </el-tabs>
-    </el-card>
+    <VersionDiffDialog
+      v-model="diffDialogVisible"
+      :contract-id="contractId"
+      :contract-no="detail?.contractNo"
+      :versions="sortedVersions"
+      :historical-org-id="historicalOrgId"
+      :initial-left-version-no="sortedVersions[0]?.versionNo"
+      :initial-right-version-no="sortedVersions[sortedVersions.length - 1]?.versionNo"
+    />
 
     <el-dialog v-model="signDialogVisible" title="执行电子签署（手写签名）" width="560px">
       <SignaturePad :height="200" @change="(url) => signatureDataUrl = url" />
       <el-form label-position="top" class="mt-3">
         <el-form-item label="签署备注（选填）">
-          <el-input v-model="signComment" placeholder="如：企业用人单位审核确认签署" />
+          <el-input v-model="signComment" placeholder="如：确认同意合同全部条款" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -838,7 +942,7 @@ onMounted(() => {
             <el-option
               v-for="s in seals"
               :key="s.id"
-              :label="`${s.sealName} (${s.sealType || '印章'})`"
+              :label="`${s.sealName}（${formatSealTypeLabel(s.sealType)}）`"
               :value="s.id"
             />
           </el-select>
@@ -885,7 +989,7 @@ onMounted(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 
 .top-left {
@@ -896,8 +1000,10 @@ onMounted(() => {
 
   .title {
     margin: 0;
-    font-size: 18px;
-    font-weight: 700;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--z-ink);
   }
 }
 
@@ -908,45 +1014,46 @@ onMounted(() => {
   gap: 8px;
 }
 
-.hash-compare-strip {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+.meta-strip {
+  display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-bottom: 14px;
+  font-size: 12.5px;
+  color: var(--z-ink-muted);
 
-  @media (max-width: 820px) {
+  strong {
+    font-weight: 600;
+    color: var(--z-ink);
+  }
+}
+
+.meta-dot {
+  color: var(--z-border-strong);
+}
+
+.workbench-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  align-items: start;
+
+  @media (max-width: 1100px) {
     grid-template-columns: 1fr;
   }
 }
 
-.hash-card {
-  padding: 12px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--el-border-color);
-  background-color: var(--el-fill-color-lighter);
+.left-reader {
+  min-width: 0;
+}
 
-  &--final {
-    border-color: var(--z-ink);
-    background-color: var(--z-muted);
+.reader-card {
+  border-radius: var(--z-radius);
+
+  :deep(.el-card__body) {
+    padding: 14px;
   }
-}
-
-.hash-card-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--el-text-color-secondary);
-  margin-bottom: 4px;
-}
-
-.hash-card-val {
-  color: var(--el-text-color-primary);
-}
-
-.hash-arrow {
-  font-size: 20px;
-  font-weight: 700;
-  color: #64748b;
-  text-align: center;
 }
 
 .pdf-version-bar {
@@ -961,57 +1068,168 @@ onMounted(() => {
 .version-left {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-
-.timeline-card {
-  border-radius: 8px;
-}
-
-.timeline-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.timeline-title {
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.timeline-tags {
-  display: flex;
+.doc-seg-switch {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  padding: 2px;
+  border-radius: var(--z-radius-sm);
+  border: 1px solid var(--z-border);
+  background-color: var(--z-bg);
 }
 
-.timeline-desc {
-  margin: 6px 0;
-  font-size: 13px;
-  color: var(--el-text-color-regular);
-}
-
-.timeline-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  font-size: 11px;
-  color: var(--el-text-color-secondary);
-}
-
-.hash-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+.doc-seg-btn {
+  padding: 3px 11px;
+  border: 0;
+  border-radius: calc(var(--z-radius-sm) - 1px);
+  background: transparent;
+  color: var(--z-ink-secondary);
   font-size: 12px;
-  word-break: break-all;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+
+  &:hover:not(:disabled) {
+    color: var(--z-ink);
+  }
+
+  &.is-active {
+    background-color: var(--z-surface);
+    color: var(--z-ink);
+    font-weight: 600;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.right-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: sticky;
+  top: 16px;
+
+  @media (max-width: 1100px) {
+    position: static;
+  }
+}
+
+.trust-card {
+  border-radius: var(--z-radius);
+  padding: 14px;
+  border: 1px solid var(--z-border);
+  background-color: var(--z-surface);
+
+  &--verified {
+    background-color: var(--z-success-bg);
+    border-color: var(--z-success-border);
+
+    .trust-icon-wrap {
+      color: var(--z-success-dot);
+    }
+
+    .trust-title {
+      color: var(--z-success-fg);
+    }
+  }
+
+  &--pending {
+    background-color: var(--z-warn-bg);
+    border-color: var(--z-warn-border);
+
+    .trust-icon-wrap {
+      color: var(--z-warn-dot);
+    }
+
+    .trust-title {
+      color: var(--z-warn-fg);
+    }
+  }
+
+  &--danger {
+    background-color: var(--z-danger-bg);
+    border-color: var(--z-danger-border);
+
+    .trust-icon-wrap {
+      color: var(--z-danger-dot);
+    }
+
+    .trust-title {
+      color: var(--z-danger-fg);
+    }
+  }
+}
+
+.trust-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.trust-icon-wrap {
+  font-size: 20px;
+  line-height: 1;
+  padding-top: 2px;
+  flex-shrink: 0;
+}
+
+.trust-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.trust-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--z-ink-secondary);
+  line-height: 1.45;
+}
+
+.trust-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.verify-steps {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: var(--z-radius-sm);
+  background-color: var(--z-surface);
+  border: 1px solid var(--z-border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.verify-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--z-ink-muted);
+
+  &.is-done {
+    color: var(--z-success-fg);
+    font-weight: 500;
+  }
+
+  &.is-fail {
+    color: var(--z-danger-fg);
+    font-weight: 500;
+  }
+}
+
+.verify-err {
+  color: var(--z-danger-fg);
+  font-size: 12px;
 }
 </style>

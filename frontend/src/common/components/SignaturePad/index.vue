@@ -209,7 +209,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="signature-pad-wrapper">
     <div ref="boardRef" class="signature-board" :style="{ height: `${height}px` }">
-      <canvas ref="canvasRef" class="signature-canvas" />
+      <canvas ref="canvasRef" class="signature-canvas" aria-label="手写签名画板" />
       <div v-if="isEmpty" class="signature-placeholder">
         请在此手写区域内签署您的姓名（支持鼠标或触控板书写）
       </div>
@@ -238,11 +238,17 @@ onBeforeUnmount(() => {
 .signature-board {
   position: relative;
   width: 100%;
-  border: 1.5px dashed #94a3b8;
-  border-radius: 8px;
-  background-color: #f8fafc;
+  border: 1.5px dashed var(--z-border-strong);
+  border-radius: var(--z-radius);
+  background-color: var(--z-bg);
   overflow: hidden;
   cursor: crosshair;
+}
+
+/* 暗色模式下使用柔和冷灰纸面而非深色底，确保导出的 #0f172a 深色墨迹透明 PNG 与所见及白底 PDF 完全一致且不刺眼 */
+html.dark .signature-board {
+  background-color: #e2e8f0;
+  border-color: var(--z-border-strong);
 }
 
 .signature-canvas {
@@ -258,10 +264,14 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  color: #94a3b8;
+  color: var(--z-ink-muted);
   font-size: 13px;
   padding: 0 16px;
   text-align: center;
+}
+
+html.dark .signature-placeholder {
+  color: #475569;
 }
 
 .signature-actions {
@@ -275,7 +285,7 @@ onBeforeUnmount(() => {
 
 .signature-hint {
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--z-ink-muted);
 }
 
 .action-buttons {

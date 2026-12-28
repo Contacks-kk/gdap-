@@ -17,6 +17,9 @@ public class SealCreateRequest {
     @Size(max = 32, message = "sealType length must not exceed 32")
     private String sealType;
 
+    @Size(max = 16, message = "sourceType length must not exceed 16")
+    private String sourceType;
+
     private Long custodianMemberId;
 
     @NotBlank(message = "imageBase64 is required")

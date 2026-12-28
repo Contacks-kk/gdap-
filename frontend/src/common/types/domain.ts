@@ -26,6 +26,12 @@ export type MemberStatus = "ACTIVE" | "LEFT" | "SUSPENDED" | "PENDING_APPROVAL"
 /** 区块链存证执行模式：严格区分真实 FISCO BCOS 链与本地仿真 */
 export type ChainMode = "FISCO" | "LOCAL"
 
+/** 当前标签页工作空间模式：个人签约空间或组织工作空间 */
+export type WorkspaceMode = "PERSONAL" | "ORG"
+
+/** 合同业务归属范围：组织合同或个人点对点协议 */
+export type ContractScopeType = "ORG" | "PERSONAL"
+
 /** 合同生命周期状态 */
 export type ContractStatus
   = | "DRAFT"
@@ -106,6 +112,7 @@ export interface UserProfile {
   email?: string | null
   avatarUrl?: string | null
   defaultOrgId?: number | null
+  defaultWorkspaceType?: WorkspaceMode
   lastActiveOrgId?: number | null
   isVerifierEnabled?: boolean | number | null
   companyId?: number | null
@@ -119,7 +126,9 @@ export interface MyOrgsPayload {
   activeOrgs: OrgSummaryItem[]
   historicalOrgs: OrgSummaryItem[]
   defaultOrgId?: number | null
+  defaultWorkspaceType?: WorkspaceMode
   resolvedOrgId?: number | null
+  resolvedWorkspaceType?: WorkspaceMode
 }
 
 /** 登录响应载荷（POST /api/auth/login） */
@@ -129,7 +138,9 @@ export interface LoginPayload {
   expiresInSeconds: number
   user: UserProfile
   defaultOrgId?: number | null
+  defaultWorkspaceType?: WorkspaceMode
   resolvedOrgId?: number | null
+  resolvedWorkspaceType?: WorkspaceMode
   activeOrgs: OrgSummaryItem[]
   historicalOrgs: OrgSummaryItem[]
 }
@@ -239,12 +250,15 @@ export interface RoleItem {
   updatedAt?: string | null
 }
 
-/** 组织电子印章（GET /api/org/seals） */
+/** 组织或个人电子印章与签名 */
 export interface SealItem {
   id: number
   orgId?: number
+  scopeType?: "ORG" | "PERSONAL" | string | null
+  ownerUserId?: number | null
   sealName: string
   sealType?: string | null
+  sourceType?: "UPLOAD" | "HANDWRITTEN" | string | null
   sealNo?: string | null
   sealImagePath?: string | null
   imageBase64?: string | null
@@ -354,7 +368,7 @@ export interface TemplateDetailPayload {
 /** 模板或合同上的归一化签名/公章框选区域（左上角原点，0..1 比例） */
 export interface SignFieldItem {
   fieldId: string
-  fieldType: "EMPLOYEE_SIGN" | "COMPANY_SEAL"
+  fieldType: "EMPLOYEE_SIGN" | "COMPANY_SEAL" | "PARTY_A_SIGN" | "PARTY_B_SIGN"
   label: string
   page: number
   xRatio: number
@@ -416,6 +430,7 @@ export interface ContractItem {
   initiatorId?: number | null
   contractType?: string | null
   bizType?: string | null
+  scopeType?: ContractScopeType
   status: ContractStatus
   currentVersionNo: number
   finalVersionId?: number | null
@@ -466,7 +481,10 @@ export interface ContractVersionItem {
   id: number
   contractId: number
   versionNo: number
+  versionType?: string | null
   versionStage: string
+  parentVersionId?: number | null
+  amendmentId?: number | null
   bizType?: string | null
   fileName: string
   filePath?: string | null
@@ -475,6 +493,7 @@ export interface ContractVersionItem {
   templateHash?: string | null
   isFinal: number
   chainStatus: EvidenceStatus
+  chainEvidenceId?: string | null
   prevEvidenceId?: string | null
   createdBy?: number | null
   createdAt: string
@@ -508,6 +527,7 @@ export interface ContractAmendmentItem {
   contractNo?: string | null
   contractTitle?: string | null
   amendmentNo?: string | null
+  amendmentType?: "AMENDMENT" | "TERMINATION" | string | null
   title: string
   reason?: string | null
   changeSummary?: string | null
@@ -732,6 +752,7 @@ export interface OriginalParticipantItem {
   employeeUserId?: number | null
   employeeName?: string | null
   employeeUsername?: string | null
+  employeeAvatarUrl?: string | null
   employeeNo?: string | null
   deptName?: string | null
   status: ContractStatus | string
@@ -740,6 +761,36 @@ export interface OriginalParticipantItem {
   effectiveVersionId?: number | null
   finalFileHash?: string | null
   amendmentCount?: number | null
+  pendingTaskId?: number | null
+  pendingTaskType?: string | null
+  updatedAt?: string | null
+  createdAt?: string | null
+}
+
+/** 合同管理一级视图：按（合同原件 × 签约人）聚合的最新签约记录 */
+export interface ContractSignerPairItem {
+  contractId: number
+  contractNo: string
+  title: string
+  contractType?: string | null
+  templateId?: number | null
+  templateName?: string | null
+  templateCode?: string | null
+  category?: string | null
+  employeeMemberId?: number | null
+  employeeUserId?: number | null
+  employeeName?: string | null
+  employeeUsername?: string | null
+  employeeAvatarUrl?: string | null
+  employeeNo?: string | null
+  deptName?: string | null
+  status: ContractStatus | string
+  chainStatus: EvidenceStatus | string
+  currentVersionNo?: number | null
+  finalFileHash?: string | null
+  amendmentCount?: number | null
+  contractCount?: number | null
+  iterationCount?: number | null
   pendingTaskId?: number | null
   pendingTaskType?: string | null
   updatedAt?: string | null
@@ -767,6 +818,91 @@ export interface VerifyResponseItem {
   totalApiMs?: number | null
   detailMessage?: string | null
   verifiedAt: string
+}
+
+/** 个人协议列表摘要项 */
+export interface PersonalContractSummaryItem {
+  id: number
+  contractNo: string
+  title: string
+  contractType?: string | null
+  status: ContractStatus | string
+  chainStatus: EvidenceStatus | string
+  currentVersionNo: number
+  effectiveDate?: string | null
+  expireDate?: string | null
+  initiatorId?: number | null
+  initiatorName?: string | null
+  counterpartyUserId?: number | null
+  counterpartyName?: string | null
+  counterpartyPhone?: string | null
+  inviteStatus?: string | null
+  inviteToken?: string | null
+  inviteExpireAt?: string | null
+  myRole: "PARTY_A" | "PARTY_B"
+  waitingForMe: boolean
+  pendingAmendmentId?: number | null
+  createdAt: string
+  updatedAt?: string | null
+}
+
+/** 个人签约邀请记录 */
+export interface PersonalInviteDTO {
+  id: number
+  contractId: number
+  inviteToken: string
+  bindPhone?: string | null
+  expectedNameHint?: string | null
+  maxUses: number
+  usedCount: number
+  claimedByUserId?: number | null
+  claimedAt?: string | null
+  expireAt: string
+  status: string
+  createdAt?: string | null
+}
+
+/** 公开个人签约邀请预览响应 */
+export interface PersonalInvitePreviewResponse {
+  contractTitleMasked?: string | null
+  contractType?: string | null
+  initiatorNameMasked?: string | null
+  bindPhoneMasked?: string | null
+  expectedNameHint?: string | null
+  valid: boolean
+  invalidReason?: string | null
+  expireAt?: string | null
+  contractStatus?: string | null
+}
+
+/** 个人协议全量详情响应 */
+export interface PersonalContractDetailResponse {
+  contract: ContractItem
+  signers: ContractSignerItem[]
+  versions: ContractVersionItem[]
+  tasks: SignTaskItem[]
+  signRecords: SignRecordItem[]
+  amendments: ContractAmendmentItem[]
+  blockchainRecord?: EvidenceItem | null
+  activeInvite?: PersonalInviteDTO | null
+  myRole: "PARTY_A" | "PARTY_B"
+  canSign: boolean
+  canCancel: boolean
+  canAmend: boolean
+  pendingAmendment?: ContractAmendmentItem | null
+  pendingAmendmentCanDecide: boolean
+}
+
+/** 个人签约邀请认领响应 */
+export interface PersonalClaimResponse {
+  contractId: number
+  contractNo?: string | null
+  title?: string | null
+  status?: ContractStatus | string | null
+  taskId?: number | null
+  myRole?: "PARTY_A" | "PARTY_B" | null
+  redirectPath?: string | null
+  alreadyClaimed?: boolean
 }
 
 /** 历史文件验真记录 */

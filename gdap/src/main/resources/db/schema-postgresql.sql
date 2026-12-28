@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS sys_user (
     avatar_object_key       VARCHAR(512),
     signature_image_path    VARCHAR(512),
     default_org_id          BIGINT          NULL REFERENCES sys_organization(id),
+    default_workspace_type  VARCHAR(16)     NOT NULL DEFAULT 'ORG',
     last_active_org_id      BIGINT          NULL REFERENCES sys_organization(id),
     is_verifier_enabled     SMALLINT        NOT NULL DEFAULT 1,
     status                  SMALLINT        NOT NULL DEFAULT 1,
@@ -70,7 +71,8 @@ CREATE TABLE IF NOT EXISTS sys_user (
     created_at              TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at              TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted                 SMALLINT        NOT NULL DEFAULT 0,
-    CONSTRAINT chk_sys_user_status CHECK (status IN (0, 1))
+    CONSTRAINT chk_sys_user_status CHECK (status IN (0, 1)),
+    CONSTRAINT chk_sys_user_default_workspace CHECK (default_workspace_type IN ('ORG', 'PERSONAL'))
 );
 
 COMMENT ON TABLE sys_user IS 'Global natural-person account decoupled from single organization and role';
@@ -167,21 +169,30 @@ CREATE INDEX IF NOT EXISTS idx_org_member_role_member ON org_member_role(member_
 
 CREATE TABLE IF NOT EXISTS org_seal (
     id                      BIGSERIAL       PRIMARY KEY,
-    org_id                  BIGINT          NOT NULL REFERENCES sys_organization(id),
+    scope_type              VARCHAR(16)     NOT NULL DEFAULT 'ORG',
+    org_id                  BIGINT          NULL REFERENCES sys_organization(id),
+    owner_user_id           BIGINT          NULL REFERENCES sys_user(id),
     seal_name               VARCHAR(64)     NOT NULL,
     seal_type               VARCHAR(32)     NOT NULL DEFAULT 'OFFICIAL',
+    source_type             VARCHAR(16)     NOT NULL DEFAULT 'UPLOAD',
     image_path              VARCHAR(512)    NOT NULL,
     custodian_member_id     BIGINT          NULL REFERENCES org_member(id),
     status                  SMALLINT        NOT NULL DEFAULT 1,
     created_at              TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at              TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted                 SMALLINT        NOT NULL DEFAULT 0,
-    CONSTRAINT chk_org_seal_type CHECK (seal_type IN ('OFFICIAL', 'CONTRACT', 'LEGAL_REP')),
+    CONSTRAINT chk_org_seal_type CHECK (seal_type IN ('OFFICIAL', 'CONTRACT', 'LEGAL_REP', 'PERSONAL_SIGN')),
+    CONSTRAINT chk_org_seal_source_type CHECK (source_type IN ('UPLOAD', 'HANDWRITTEN')),
+    CONSTRAINT chk_org_seal_scope_org CHECK (
+        (scope_type = 'ORG' AND org_id IS NOT NULL)
+        OR (scope_type = 'PERSONAL' AND org_id IS NULL AND owner_user_id IS NOT NULL)
+    ),
     CONSTRAINT chk_org_seal_status CHECK (status IN (0, 1))
 );
 
-COMMENT ON TABLE org_seal IS 'Organization electronic seals strictly isolated by org_id';
+COMMENT ON TABLE org_seal IS 'Organization and personal electronic seals or handwritten signatures';
 CREATE INDEX IF NOT EXISTS idx_org_seal_org ON org_seal(org_id);
+CREATE INDEX IF NOT EXISTS idx_org_seal_scope_owner ON org_seal(scope_type, owner_user_id, created_at DESC);
 
 -- -----------------------------------------------------------------------------
 -- 2. Template Versioning, Batch, Contract & Amendment Domain (9 tables)
@@ -189,7 +200,9 @@ CREATE INDEX IF NOT EXISTS idx_org_seal_org ON org_seal(org_id);
 
 CREATE TABLE IF NOT EXISTS contract_template (
     id                      BIGSERIAL       PRIMARY KEY,
-    org_id                  BIGINT          NOT NULL REFERENCES sys_organization(id),
+    scope_type              VARCHAR(16)     NOT NULL DEFAULT 'ORG',
+    org_id                  BIGINT          NULL REFERENCES sys_organization(id),
+    owner_user_id           BIGINT          NULL REFERENCES sys_user(id),
     template_code           VARCHAR(64)     NOT NULL,
     template_name           VARCHAR(128)    NOT NULL,
     category                VARCHAR(64)     NOT NULL DEFAULT 'LABOR_CONTRACT',
@@ -199,16 +212,27 @@ CREATE TABLE IF NOT EXISTS contract_template (
     created_at              TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at              TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted                 SMALLINT        NOT NULL DEFAULT 0,
-    CONSTRAINT uk_contract_template_org_code UNIQUE (org_id, template_code)
+    CONSTRAINT uk_contract_template_org_code UNIQUE (org_id, template_code),
+    CONSTRAINT chk_contract_template_scope_org CHECK (
+        (scope_type = 'ORG' AND org_id IS NOT NULL)
+        OR (scope_type = 'PERSONAL' AND org_id IS NULL AND owner_user_id IS NOT NULL)
+    )
 );
 
-COMMENT ON TABLE contract_template IS 'Organization-scoped labor contract template header';
+COMMENT ON TABLE contract_template IS 'Organization-scoped or personal contract template header';
 CREATE INDEX IF NOT EXISTS idx_contract_template_org ON contract_template(org_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_contract_template_personal_owner_code
+    ON contract_template(owner_user_id, template_code)
+    WHERE scope_type = 'PERSONAL' AND deleted = 0;
+CREATE INDEX IF NOT EXISTS idx_contract_template_scope_owner
+    ON contract_template(scope_type, owner_user_id, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS contract_template_version (
     id                      BIGSERIAL       PRIMARY KEY,
     template_id             BIGINT          NOT NULL REFERENCES contract_template(id),
-    org_id                  BIGINT          NOT NULL REFERENCES sys_organization(id),
+    scope_type              VARCHAR(16)     NOT NULL DEFAULT 'ORG',
+    org_id                  BIGINT          NULL REFERENCES sys_organization(id),
+    owner_user_id           BIGINT          NULL REFERENCES sys_user(id),
     version_no              INTEGER         NOT NULL,
     content_html            TEXT            NOT NULL,
     variables_schema        TEXT,
@@ -229,12 +253,17 @@ CREATE TABLE IF NOT EXISTS contract_template_version (
     CONSTRAINT uk_template_version_no UNIQUE (template_id, version_no),
     CONSTRAINT chk_template_source_type CHECK (source_type IN ('HTML', 'FILE')),
     CONSTRAINT chk_template_publish_status CHECK (publish_status IN ('DRAFT', 'PUBLISHED', 'SUPERSEDED')),
-    CONSTRAINT chk_template_chain_status CHECK (chain_status IN ('NONE', 'PENDING', 'CONFIRMED', 'FAILED'))
+    CONSTRAINT chk_template_chain_status CHECK (chain_status IN ('NONE', 'PENDING', 'CONFIRMED', 'FAILED')),
+    CONSTRAINT chk_template_ver_scope_org CHECK (
+        (scope_type = 'ORG' AND org_id IS NOT NULL)
+        OR (scope_type = 'PERSONAL' AND org_id IS NULL AND owner_user_id IS NOT NULL)
+    )
 );
 
-COMMENT ON TABLE contract_template_version IS 'Immutable versioned snapshots of contract templates anchored on chain upon publish';
+COMMENT ON TABLE contract_template_version IS 'Immutable versioned snapshots of contract templates';
 CREATE INDEX IF NOT EXISTS idx_template_ver_template ON contract_template_version(template_id);
 CREATE INDEX IF NOT EXISTS idx_template_ver_org ON contract_template_version(org_id);
+CREATE INDEX IF NOT EXISTS idx_template_ver_scope_owner ON contract_template_version(scope_type, owner_user_id);
 CREATE INDEX IF NOT EXISTS idx_template_ver_hash ON contract_template_version(template_file_hash);
 
 CREATE TABLE IF NOT EXISTS sign_batch (
@@ -257,7 +286,8 @@ CREATE INDEX IF NOT EXISTS idx_sign_batch_org ON sign_batch(org_id);
 
 CREATE TABLE IF NOT EXISTS labor_contract (
     id                      BIGSERIAL       PRIMARY KEY,
-    org_id                  BIGINT          NOT NULL REFERENCES sys_organization(id),
+    scope_type              VARCHAR(16)     NOT NULL DEFAULT 'ORG',
+    org_id                  BIGINT          NULL REFERENCES sys_organization(id),
     contract_no             VARCHAR(64)     NOT NULL UNIQUE,
     title                   VARCHAR(200)    NOT NULL,
     template_id             BIGINT          NULL REFERENCES contract_template(id),
@@ -290,10 +320,14 @@ CREATE TABLE IF NOT EXISTS labor_contract (
     ),
     CONSTRAINT chk_labor_contract_chain_status CHECK (
         chain_status IN ('NONE', 'PENDING', 'CONFIRMED', 'FAILED')
+    ),
+    CONSTRAINT chk_labor_contract_scope_org CHECK (
+        (scope_type = 'ORG' AND org_id IS NOT NULL) OR (scope_type = 'PERSONAL' AND org_id IS NULL)
     )
 );
 
-COMMENT ON TABLE labor_contract IS 'Individual labor contract entity bound to a specific immutable template version';
+COMMENT ON TABLE labor_contract IS 'Individual labor or personal C2C contract entity';
+CREATE INDEX IF NOT EXISTS idx_labor_contract_scope_initiator ON labor_contract(scope_type, initiator_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_labor_contract_org ON labor_contract(org_id);
 CREATE INDEX IF NOT EXISTS idx_labor_contract_emp_user ON labor_contract(employee_user_id);
 CREATE INDEX IF NOT EXISTS idx_labor_contract_emp_member ON labor_contract(employee_member_id);
@@ -331,7 +365,9 @@ CREATE INDEX IF NOT EXISTS idx_org_invitation_contract ON org_invitation(target_
 
 CREATE TABLE IF NOT EXISTS contract_amendment (
     id                      BIGSERIAL       PRIMARY KEY,
-    org_id                  BIGINT          NOT NULL REFERENCES sys_organization(id),
+    scope_type              VARCHAR(16)     NOT NULL DEFAULT 'ORG',
+    amendment_type          VARCHAR(32)     NOT NULL DEFAULT 'AMENDMENT',
+    org_id                  BIGINT          NULL REFERENCES sys_organization(id),
     contract_id             BIGINT          NOT NULL REFERENCES labor_contract(id),
     base_version_id         BIGINT          NULL,
     proposed_version_id     BIGINT          NULL,
@@ -348,7 +384,11 @@ CREATE TABLE IF NOT EXISTS contract_amendment (
     updated_at              TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT chk_contract_amendment_decision CHECK (
         decision IN ('PENDING_SEAL', 'PENDING_EMPLOYEE', 'ACCEPTED', 'REJECTED', 'CANCELLED')
-    )
+    ),
+    CONSTRAINT chk_amendment_scope_org CHECK (
+        (scope_type = 'ORG' AND org_id IS NOT NULL) OR (scope_type = 'PERSONAL' AND org_id IS NULL)
+    ),
+    CONSTRAINT chk_amendment_type CHECK (amendment_type IN ('AMENDMENT', 'TERMINATION'))
 );
 
 COMMENT ON TABLE contract_amendment IS 'Proposed amendments to already-anchored contracts requiring employee consent';
@@ -436,7 +476,8 @@ CREATE INDEX IF NOT EXISTS idx_contract_signer_member ON contract_signer(org_mem
 CREATE TABLE IF NOT EXISTS sign_task (
     id                  BIGSERIAL       PRIMARY KEY,
     task_no             VARCHAR(64)     NOT NULL UNIQUE,
-    org_id              BIGINT          NOT NULL REFERENCES sys_organization(id),
+    scope_type          VARCHAR(16)     NOT NULL DEFAULT 'ORG',
+    org_id              BIGINT          NULL REFERENCES sys_organization(id),
     contract_id         BIGINT          NOT NULL REFERENCES labor_contract(id),
     amendment_id        BIGINT          NULL REFERENCES contract_amendment(id),
     signer_id           BIGINT          NOT NULL REFERENCES contract_signer(id),
@@ -452,6 +493,9 @@ CREATE TABLE IF NOT EXISTS sign_task (
     CONSTRAINT chk_sign_task_type CHECK (task_type IN ('SEAL_STAMP', 'EMPLOYEE_SIGN', 'AMENDMENT_CONFIRM')),
     CONSTRAINT chk_sign_task_status CHECK (
         task_status IN ('WAITING', 'PENDING', 'COMPLETED', 'REJECTED', 'CANCELLED', 'EXPIRED')
+    ),
+    CONSTRAINT chk_sign_task_scope_org CHECK (
+        (scope_type = 'ORG' AND org_id IS NOT NULL) OR (scope_type = 'PERSONAL' AND org_id IS NULL)
     )
 );
 
@@ -463,7 +507,8 @@ CREATE INDEX IF NOT EXISTS idx_sign_task_assignee_member ON sign_task(assignee_m
 
 CREATE TABLE IF NOT EXISTS sign_record (
     id                      BIGSERIAL       PRIMARY KEY,
-    org_id                  BIGINT          NOT NULL REFERENCES sys_organization(id),
+    scope_type              VARCHAR(16)     NOT NULL DEFAULT 'ORG',
+    org_id                  BIGINT          NULL REFERENCES sys_organization(id),
     contract_id             BIGINT          NOT NULL REFERENCES labor_contract(id),
     task_id                 BIGINT          NOT NULL REFERENCES sign_task(id),
     signer_id               BIGINT          NOT NULL REFERENCES contract_signer(id),
@@ -484,8 +529,37 @@ CREATE TABLE IF NOT EXISTS sign_record (
     client_ip               VARCHAR(64),
     user_agent              VARCHAR(255),
     signed_at               TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT chk_sign_record_action CHECK (sign_action IN ('SIGN', 'REJECT'))
+    CONSTRAINT chk_sign_record_action CHECK (sign_action IN ('SIGN', 'REJECT')),
+    CONSTRAINT chk_sign_record_scope_org CHECK (
+        (scope_type = 'ORG' AND org_id IS NOT NULL) OR (scope_type = 'PERSONAL' AND org_id IS NULL)
+    )
 );
+
+CREATE TABLE IF NOT EXISTS contract_sign_invite (
+    id                  BIGSERIAL       PRIMARY KEY,
+    contract_id         BIGINT          NOT NULL REFERENCES labor_contract(id),
+    invite_token        VARCHAR(64)     NOT NULL UNIQUE,
+    initiator_user_id   BIGINT          NOT NULL REFERENCES sys_user(id),
+    target_signer_id    BIGINT          NULL REFERENCES contract_signer(id),
+    bind_phone          VARCHAR(32),
+    expected_name_hint  VARCHAR(64),
+    max_uses            INTEGER         NOT NULL DEFAULT 1,
+    used_count          INTEGER         NOT NULL DEFAULT 0,
+    claimed_by_user_id  BIGINT          NULL REFERENCES sys_user(id),
+    claimed_at          TIMESTAMP       NULL,
+    expire_at           TIMESTAMP       NOT NULL,
+    status              VARCHAR(32)     NOT NULL DEFAULT 'ACTIVE',
+    created_at          TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at          TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_personal_invite_status CHECK (
+        status IN ('ACTIVE', 'CLAIMED', 'REVOKED', 'EXPIRED')
+    ),
+    CONSTRAINT chk_personal_invite_uses CHECK (max_uses >= 1 AND used_count >= 0)
+);
+
+COMMENT ON TABLE contract_sign_invite IS 'One-time QR/link signing invitations for personal C2C contracts without org membership';
+CREATE INDEX IF NOT EXISTS idx_personal_invite_contract ON contract_sign_invite(contract_id);
+CREATE INDEX IF NOT EXISTS idx_personal_invite_token ON contract_sign_invite(invite_token);
 
 COMMENT ON TABLE sign_record IS 'Immutable audit trail of sealing, signing, and rejection actions';
 CREATE INDEX IF NOT EXISTS idx_sign_record_org ON sign_record(org_id);

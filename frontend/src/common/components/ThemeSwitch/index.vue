@@ -7,13 +7,13 @@ const { themeList, activeThemeName, setTheme } = useTheme()
 
 <template>
   <el-dropdown trigger="click">
-    <div>
+    <button type="button" class="theme-switch-trigger" aria-label="切换主题模式">
       <el-tooltip effect="dark" content="主题模式" placement="bottom">
         <el-icon :size="20">
           <MagicStick />
         </el-icon>
       </el-tooltip>
-    </div>
+    </button>
     <template #dropdown>
       <el-dropdown-menu>
         <el-dropdown-item
@@ -28,3 +28,22 @@ const { themeList, activeThemeName, setTheme } = useTheme()
     </template>
   </el-dropdown>
 </template>
+
+<style lang="scss" scoped>
+.theme-switch-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+
+  &:focus-visible {
+    outline: 2px solid var(--z-brand);
+    outline-offset: 2px;
+  }
+}
+</style>

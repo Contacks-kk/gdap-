@@ -13,6 +13,9 @@ public final class ContractWorkflowConstants {
     public static final String SEAL_TYPE_OFFICIAL = "OFFICIAL";
     public static final String SEAL_TYPE_CONTRACT = "CONTRACT";
     public static final String SEAL_TYPE_LEGAL_REP = "LEGAL_REP";
+    public static final String SEAL_TYPE_PERSONAL_SIGN = "PERSONAL_SIGN";
+    public static final String SEAL_SOURCE_UPLOAD = "UPLOAD";
+    public static final String SEAL_SOURCE_HANDWRITTEN = "HANDWRITTEN";
 
     public static final String INVITE_TYPE_JOIN_ORG = "JOIN_ORG";
     public static final String INVITE_TYPE_JOIN_AND_SIGN = "JOIN_AND_SIGN";
@@ -27,8 +30,33 @@ public final class ContractWorkflowConstants {
     public static final String TEMPLATE_SOURCE_HTML = "HTML";
     public static final String TEMPLATE_SOURCE_FILE = "FILE";
 
+    public static final String SCOPE_ORG = "ORG";
+    public static final String SCOPE_PERSONAL = "PERSONAL";
+
+    public static final String WORKSPACE_ORG = "ORG";
+    public static final String WORKSPACE_PERSONAL = "PERSONAL";
+
+    public static final String PERSONAL_INVITE_ACTIVE = "ACTIVE";
+    public static final String PERSONAL_INVITE_CLAIMED = "CLAIMED";
+    public static final String PERSONAL_INVITE_REVOKED = "REVOKED";
+    public static final String PERSONAL_INVITE_EXPIRED = "EXPIRED";
+
     public static final String SIGN_FIELD_EMPLOYEE_SIGN = "EMPLOYEE_SIGN";
     public static final String SIGN_FIELD_COMPANY_SEAL = "COMPANY_SEAL";
+    public static final String SIGN_FIELD_PARTY_A = "PARTY_A_SIGN";
+    public static final String SIGN_FIELD_PARTY_B = "PARTY_B_SIGN";
+
+    public static final String CONTRACT_TYPE_RENTAL = "RENTAL";
+    public static final String CONTRACT_TYPE_LOAN = "LOAN";
+    public static final String CONTRACT_TYPE_TRADE = "TRADE";
+    public static final String CONTRACT_TYPE_SERVICE = "SERVICE";
+    public static final String CONTRACT_TYPE_OTHER = "OTHER";
+
+    public static final String AMENDMENT_TYPE_AMENDMENT = "AMENDMENT";
+    public static final String AMENDMENT_TYPE_TERMINATION = "TERMINATION";
+
+    public static final String SIGNER_ROLE_PARTY_A = "PARTY_A";
+    public static final String SIGNER_ROLE_PARTY_B = "PARTY_B";
 
     public static final String BATCH_STATUS_DRAFT = "DRAFT";
     public static final String BATCH_STATUS_RUNNING = "RUNNING";

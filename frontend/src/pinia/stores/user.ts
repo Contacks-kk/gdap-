@@ -1,21 +1,31 @@
 import type { LoginRequest } from "@@/apis/auth"
-import type { CurrentOrgContext, MemberStatus, OrgSummaryItem, UserProfile } from "@@/types/domain"
+import type {
+  CurrentOrgContext,
+  MemberStatus,
+  OrgSummaryItem,
+  UserProfile,
+  WorkspaceMode
+} from "@@/types/domain"
 import {
   getCurrentContextApi,
   getCurrentUserApi,
   getMyOrgsApi,
   loginApi,
   logoutApi,
-  updateDefaultOrgApi
+  updateDefaultOrgApi,
+  updateDefaultWorkspaceApi
 } from "@@/apis/auth"
 import { resolvePublicAssetUrl } from "@@/utils/asset-url"
 import {
   setCurrentOrgId as _setCurrentOrgId,
   setToken as _setToken,
+  setWorkspaceMode as _setWorkspaceMode,
   getCurrentOrgId,
   getToken,
+  getWorkspaceMode,
   removeCurrentOrgId,
-  removeToken
+  removeToken,
+  removeWorkspaceMode
 } from "@@/utils/local-storage"
 import { pinia } from "@/pinia"
 import { resetRouter, router } from "@/router"
@@ -26,7 +36,7 @@ import { useTagsViewStore } from "./tags-view"
 /** 根据当前组织权限与上下文计算默认首页路径 */
 export function resolveHomePath(permissions: string[], roleCodes: string[], hasActiveOrg: boolean): string {
   if (!hasActiveOrg) {
-    return "/verifier/workbench"
+    return "/personal/contracts"
   }
 
   if (permissions.includes("dashboard:view")) {
@@ -65,8 +75,11 @@ export const useUserStore = defineStore("user", () => {
   const activeOrgs = ref<OrgSummaryItem[]>([])
   const historicalOrgs = ref<OrgSummaryItem[]>([])
   const defaultOrgId = ref<number | null>(null)
+  const defaultWorkspaceType = ref<WorkspaceMode>("ORG")
   const resolvedOrgId = ref<number | null>(null)
+  const resolvedWorkspaceType = ref<WorkspaceMode | null>(null)
 
+  const workspaceMode = ref<WorkspaceMode>(getWorkspaceMode() || (getCurrentOrgId() ? "ORG" : "PERSONAL"))
   const currentOrgId = ref<number | null>(getCurrentOrgId())
   const currentOrgName = ref<string>("")
   const orgEnabled = ref<boolean>(true)
@@ -88,6 +101,12 @@ export const useUserStore = defineStore("user", () => {
   const setToken = (value: string) => {
     _setToken(value)
     token.value = value
+  }
+
+  /** 持久化并更新当前标签页工作空间模式 */
+  const applyWorkspaceMode = (mode: WorkspaceMode) => {
+    _setWorkspaceMode(mode)
+    workspaceMode.value = mode
   }
 
   /** 清空内存与 sessionStorage 中的当前组织上下文 */
@@ -112,6 +131,9 @@ export const useUserStore = defineStore("user", () => {
     realName.value = data.realName || data.username
     if (data.defaultOrgId !== undefined) {
       defaultOrgId.value = data.defaultOrgId ?? null
+    }
+    if (data.defaultWorkspaceType) {
+      defaultWorkspaceType.value = data.defaultWorkspaceType
     }
     isGotUserInfo.value = true
   }
@@ -165,8 +187,9 @@ export const useUserStore = defineStore("user", () => {
       throw new Error("登录响应缺少有效 accessToken")
     }
 
-    // 重置旧标签页组织上下文后再写入新会话
+    // 重置旧标签页组织上下文与工作空间模式后再写入新会话
     clearOrgContext()
+    removeWorkspaceMode()
     setToken(data.accessToken)
 
     if (data.user) {
@@ -176,7 +199,9 @@ export const useUserStore = defineStore("user", () => {
     activeOrgs.value = Array.isArray(data.activeOrgs) ? data.activeOrgs : []
     historicalOrgs.value = Array.isArray(data.historicalOrgs) ? data.historicalOrgs : []
     defaultOrgId.value = data.defaultOrgId ?? data.user?.defaultOrgId ?? null
+    defaultWorkspaceType.value = data.defaultWorkspaceType || data.user?.defaultWorkspaceType || "ORG"
     resolvedOrgId.value = data.resolvedOrgId ?? null
+    resolvedWorkspaceType.value = data.resolvedWorkspaceType ?? null
     isOrgsLoaded.value = true
 
     return data
@@ -196,7 +221,9 @@ export const useUserStore = defineStore("user", () => {
     activeOrgs.value = Array.isArray(data?.activeOrgs) ? data.activeOrgs : []
     historicalOrgs.value = Array.isArray(data?.historicalOrgs) ? data.historicalOrgs : []
     defaultOrgId.value = data?.defaultOrgId ?? defaultOrgId.value ?? null
+    defaultWorkspaceType.value = data?.defaultWorkspaceType || defaultWorkspaceType.value || "ORG"
     resolvedOrgId.value = data?.resolvedOrgId ?? null
+    resolvedWorkspaceType.value = data?.resolvedWorkspaceType ?? null
     isOrgsLoaded.value = true
     return data
   }
@@ -227,11 +254,13 @@ export const useUserStore = defineStore("user", () => {
       await loadOrgContext(orgId)
     } catch (error) {
       clearOrgContext()
+      removeWorkspaceMode()
       rebuildRoutes()
       throw error
     }
 
-    // 同步切换动态路由并清空旧组织缓存页签
+    // 同步切换工作空间模式、动态路由并清空旧组织缓存页签
+    applyWorkspaceMode("ORG")
     rebuildRoutes()
     resetTagsView()
 
@@ -246,23 +275,43 @@ export const useUserStore = defineStore("user", () => {
     }
   }
 
-  /** 进入无活跃组织的个人工作台模式 */
+  /** 进入无活跃组织的个人签约工作空间 */
   const enterPersonalWorkspace = async (options?: { navigate?: boolean; targetPath?: string }) => {
+    applyWorkspaceMode("PERSONAL")
     clearOrgContext()
     rebuildRoutes()
     resetTagsView()
 
     if (options?.navigate !== false) {
-      await router.replace(options?.targetPath || "/verifier/workbench")
+      await router.replace(options?.targetPath || "/personal/contracts")
     }
   }
 
   /** 根据登录返回或刷新结果决定默认目标路径 */
   const resolvePostLoginRoute = async (redirect?: string): Promise<string> => {
-    const hasInviteRedirect = Boolean(redirect && redirect.startsWith("/invite/"))
+    const hasInviteRedirect = Boolean(
+      redirect && (redirect.startsWith("/invite/") || redirect.startsWith("/personal/sign/"))
+    )
     if (hasInviteRedirect && redirect) {
       rebuildRoutes()
       return redirect
+    }
+
+    // 若用户无活跃组织，或默认/决议空间为个人空间，直接进入个人空间
+    const preferPersonal
+      = activeOrgs.value.length === 0
+        || resolvedWorkspaceType.value === "PERSONAL"
+        || defaultWorkspaceType.value === "PERSONAL"
+
+    if (preferPersonal) {
+      applyWorkspaceMode("PERSONAL")
+      clearOrgContext()
+      rebuildRoutes()
+
+      if (redirect && (redirect.startsWith("/personal/") || redirect.startsWith("/verifier/"))) {
+        return redirect
+      }
+      return "/personal/contracts"
     }
 
     // 优先使用后端计算的 resolvedOrgId，其次校验 defaultOrgId，最后在单组织时自动进入
@@ -283,6 +332,8 @@ export const useUserStore = defineStore("user", () => {
     }
 
     clearOrgContext()
+    removeWorkspaceMode()
+    workspaceMode.value = "PERSONAL"
     rebuildRoutes()
 
     if (activeOrgs.value.length > 1) {
@@ -292,7 +343,7 @@ export const useUserStore = defineStore("user", () => {
     if (redirect && (redirect.startsWith("/verifier/") || redirect.startsWith("/personal/"))) {
       return redirect
     }
-    return "/verifier/workbench"
+    return "/personal/contracts"
   }
 
   /** 更新或清除默认登录组织偏好 */
@@ -307,9 +358,46 @@ export const useUserStore = defineStore("user", () => {
     }
   }
 
+  /** 更新下次默认登录工作空间偏好（PERSONAL 或 ORG） */
+  const setDefaultWorkspace = async (workspaceType: WorkspaceMode, orgId?: number | null) => {
+    const res = await updateDefaultWorkspaceApi({
+      workspaceType,
+      defaultOrgId: workspaceType === "ORG" ? (orgId ?? null) : undefined
+    })
+    const data = res.data
+    defaultWorkspaceType.value = data?.defaultWorkspaceType || workspaceType
+    resolvedWorkspaceType.value = data?.resolvedWorkspaceType ?? null
+
+    if (data && data.defaultOrgId !== undefined) {
+      defaultOrgId.value = data.defaultOrgId ?? null
+    } else if (workspaceType === "ORG") {
+      defaultOrgId.value = orgId ?? null
+    }
+
+    if (Array.isArray(data?.activeOrgs)) {
+      activeOrgs.value = data.activeOrgs
+    }
+    if (Array.isArray(data?.historicalOrgs)) {
+      historicalOrgs.value = data.historicalOrgs
+    }
+    if (data && data.resolvedOrgId !== undefined) {
+      resolvedOrgId.value = data.resolvedOrgId ?? null
+    }
+
+    if (profile.value) {
+      profile.value = {
+        ...profile.value,
+        defaultWorkspaceType: defaultWorkspaceType.value,
+        defaultOrgId: defaultOrgId.value
+      }
+    }
+  }
+
   /** 处理后端 4031 ORG_ACCESS_REVOKED：刷新组织列表并跳回组织选择页 */
   const handleOrgAccessRevoked = async () => {
     clearOrgContext()
+    removeWorkspaceMode()
+    workspaceMode.value = "PERSONAL"
     resetTagsView()
     if (token.value) {
       await fetchMyOrgs().catch(() => undefined)
@@ -342,9 +430,13 @@ export const useUserStore = defineStore("user", () => {
     activeOrgs.value = []
     historicalOrgs.value = []
     defaultOrgId.value = null
+    defaultWorkspaceType.value = "ORG"
     resolvedOrgId.value = null
+    resolvedWorkspaceType.value = null
     isGotUserInfo.value = false
     isOrgsLoaded.value = false
+    removeWorkspaceMode()
+    workspaceMode.value = "PERSONAL"
     clearOrgContext()
   }
 
@@ -371,7 +463,10 @@ export const useUserStore = defineStore("user", () => {
     activeOrgs,
     historicalOrgs,
     defaultOrgId,
+    defaultWorkspaceType,
     resolvedOrgId,
+    resolvedWorkspaceType,
+    workspaceMode,
     currentOrgId,
     currentOrgName,
     currentOrgLogoUrl,
@@ -402,6 +497,7 @@ export const useUserStore = defineStore("user", () => {
     enterPersonalWorkspace,
     resolvePostLoginRoute,
     setDefaultOrg,
+    setDefaultWorkspace,
     rebuildRoutes,
     handleOrgAccessRevoked,
     logout,

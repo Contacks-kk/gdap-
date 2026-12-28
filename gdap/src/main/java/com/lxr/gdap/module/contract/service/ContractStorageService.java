@@ -103,6 +103,35 @@ public class ContractStorageService {
     }
 
     /**
+     * Persist a personal template PDF under a user-scoped private path through the active storage gateway.
+     */
+    public String writePersonalTemplatePdfRef(Long userId, String templateCode, int versionNo, byte[] pdfBytes) {
+        String safeUser = userId == null ? "0" : String.valueOf(userId);
+        String safeCode = sanitize(templateCode);
+        String key = TEMPLATES_SUBDIR + "/personal/" + safeUser + "/" + safeCode + "/"
+                + safeCode + VERSION_FILE_PREFIX + versionNo + PDF_EXTENSION;
+        return storageGateway.putImmutablePrivate(key, pdfBytes, PDF_CONTENT_TYPE);
+    }
+
+    /**
+     * Persist a backup of the original non-PDF personal template upload under a user-scoped private path.
+     */
+    public String writePersonalTemplateSourceRef(
+            Long userId,
+            String templateCode,
+            int versionNo,
+            String extension,
+            byte[] sourceBytes
+    ) {
+        String safeUser = userId == null ? "0" : String.valueOf(userId);
+        String safeCode = sanitize(templateCode);
+        String safeExt = sanitize(extension == null ? "bin" : extension);
+        String key = TEMPLATES_SUBDIR + "/personal/" + safeUser + "/" + safeCode + "/"
+                + safeCode + VERSION_FILE_PREFIX + versionNo + "_source." + safeExt;
+        return storageGateway.putImmutablePrivate(key, sourceBytes, resolveSourceContentType(safeExt));
+    }
+
+    /**
      * Persist an organization electronic seal image into private storage and return its storage ref/URI.
      */
     public String writeSealImageRef(Long orgId, String fileName, byte[] imageBytes, String contentType) {
@@ -112,11 +141,29 @@ public class ContractStorageService {
     }
 
     /**
+     * Persist a personal seal or handwritten signature image under a user-scoped private path.
+     */
+    public String writePersonalSealImageRef(Long userId, String fileName, byte[] imageBytes, String contentType) {
+        String safeUser = userId == null ? "0" : String.valueOf(userId);
+        String key = SEALS_SUBDIR + "/personal/" + safeUser + "/" + fileName;
+        return storageGateway.putPrivate(key, imageBytes, contentType);
+    }
+
+    /**
      * Persist an employee handwritten signature PNG into private storage and return its storage ref/URI.
      */
     public String writeSignatureImageRef(Long orgId, String fileName, byte[] imageBytes) {
         String safeOrg = orgId == null ? "0" : String.valueOf(orgId);
         String key = SIGNATURES_SUBDIR + "/" + safeOrg + "/" + fileName;
+        return storageGateway.putPrivate(key, imageBytes, "image/png");
+    }
+
+    /**
+     * Persist a personal contract handwritten signature PNG under a user-scoped private path.
+     */
+    public String writePersonalSignatureImageRef(Long userId, String fileName, byte[] imageBytes) {
+        String safeUser = userId == null ? "0" : String.valueOf(userId);
+        String key = SIGNATURES_SUBDIR + "/personal/" + safeUser + "/" + fileName;
         return storageGateway.putPrivate(key, imageBytes, "image/png");
     }
 

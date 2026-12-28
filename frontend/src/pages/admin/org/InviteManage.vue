@@ -74,6 +74,17 @@ function formatInviteType(item: InvitationItem) {
   return "加入组织"
 }
 
+const ROLE_CODE_LABELS: Record<string, string> = {
+  ORG_OWNER: "组织所有者",
+  ORG_ADMIN: "组织管理员",
+  HR_MANAGER: "HR 主管",
+  HR_OPERATOR: "HR 经办",
+  LEGAL_REVIEWER: "法务审核",
+  ADMIN_HR: "企业 HR 管理员",
+  EMPLOYEE: "普通员工",
+  VERIFIER: "外部验真用户"
+}
+
 /** 汇总邀请记录预设角色展示列表 */
 function resolveRoleLabels(item: InvitationItem) {
   if (item.presetRoleName) {
@@ -83,7 +94,7 @@ function resolveRoleLabels(item: InvitationItem) {
     return item.roleNames
   }
   if (item.roleCodes && item.roleCodes.length > 0) {
-    return item.roleCodes
+    return item.roleCodes.map(code => ROLE_CODE_LABELS[code] || code)
   }
   return []
 }
@@ -220,15 +231,39 @@ async function handleRevoke(row: InvitationItem) {
   }
 }
 
-/** 映射邀请状态标签样式 */
-function resolveStatusType(status?: string | number) {
-  if (status === "ACTIVE" || status === 1 || status === "VALID") {
-    return "success"
+/** 映射邀请状态标签元数据与中文文案 */
+function resolveInviteStatusMeta(status?: string | number): {
+  label: string
+  type: "success" | "info" | "warning" | "danger"
+} {
+  if (status === undefined || status === null || status === "" || status === "ACTIVE" || status === 1 || status === "VALID") {
+    return {
+      label: "有效中",
+      type: "success"
+    }
   }
-  if (status === "REVOKED" || status === 0 || status === "EXPIRED") {
-    return "info"
+  if (status === "REVOKED" || status === 0) {
+    return {
+      label: "已撤销",
+      type: "info"
+    }
   }
-  return "warning"
+  if (status === "EXPIRED") {
+    return {
+      label: "已过期",
+      type: "info"
+    }
+  }
+  if (status === "EXHAUSTED") {
+    return {
+      label: "已用尽",
+      type: "warning"
+    }
+  }
+  return {
+    label: "待处理",
+    type: "warning"
+  }
 }
 
 onMounted(() => {
@@ -271,10 +306,14 @@ onMounted(() => {
       :title="`加载邀请记录异常：${loadError}`"
     />
 
-    <el-card v-loading="loading" shadow="never">
+    <el-card v-loading="loading" shadow="never" class="table-flush-card">
       <el-table :data="invitations" stripe empty-text="暂无邀请记录">
-        <el-table-column prop="id" label="ID" width="70" />
-        <el-table-column label="类型" width="120">
+        <el-table-column prop="id" label="编号" width="68">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.id }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="类型" width="110">
           <template #default="{ row }">
             <el-tag
               size="small"
@@ -285,12 +324,12 @@ onMounted(() => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="默认部门" width="130">
+        <el-table-column label="默认部门" width="115" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.presetDeptName || row.deptName || "-" }}
           </template>
         </el-table-column>
-        <el-table-column label="授予角色" min-width="150">
+        <el-table-column label="授予角色" min-width="135">
           <template #default="{ row }">
             <el-tag
               v-for="rName in resolveRoleLabels(row as InvitationItem)"
@@ -303,29 +342,36 @@ onMounted(() => {
             <span v-if="resolveRoleLabels(row as InvitationItem).length === 0">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="关联合同" min-width="165" show-overflow-tooltip>
+        <el-table-column label="关联合同" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.targetContractNo || row.targetContractTitle || (row.targetContractId ? `#${row.targetContractId}` : (row.contractNo || (row.contractId ? `#${row.contractId}` : "-"))) }}
           </template>
         </el-table-column>
-        <el-table-column label="使用次数" width="110">
+        <el-table-column label="使用次数" width="96">
           <template #default="{ row }">
-            {{ row.usedCount ?? 0 }} / {{ row.maxUses ?? "不限" }}
+            <span class="tabular-nums">{{ row.usedCount ?? 0 }} / {{ row.maxUses ?? "不限" }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="expireAt" label="过期时间" width="165">
+        <el-table-column prop="expireAt" label="过期时间" width="150">
           <template #default="{ row }">
-            {{ row.expireAt || "长期有效" }}
+            <span class="tabular-nums">{{ row.expireAt || "长期有效" }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="96">
           <template #default="{ row }">
-            <el-tag :type="resolveStatusType(row.status)" size="small">
-              {{ row.status ?? "ACTIVE" }}
+            <el-tag
+              :type="resolveInviteStatusMeta(row.status).type"
+              effect="light"
+              size="small"
+            >
+              <span class="invite-status-inner">
+                <span class="invite-status-dot" />
+                <span>{{ resolveInviteStatusMeta(row.status).label }}</span>
+              </span>
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="操作" width="205" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openQrModal(row as InvitationItem)">
               二维码
@@ -356,8 +402,8 @@ onMounted(() => {
       <el-form label-width="105px">
         <el-form-item label="邀请类型">
           <el-select v-model="form.inviteType" class="w-full">
-            <el-option label="普通成员加入 (JOIN_ORG)" value="JOIN_ORG" />
-            <el-option label="入会并认领签署 (JOIN_AND_SIGN)" value="JOIN_AND_SIGN" />
+            <el-option label="普通成员加入" value="JOIN_ORG" />
+            <el-option label="入会并认领签署" value="JOIN_AND_SIGN" />
           </el-select>
         </el-form-item>
         <el-form-item v-if="form.inviteType === 'JOIN_ORG'" label="入会需审批">
@@ -373,7 +419,7 @@ onMounted(() => {
         </el-form-item>
         <el-form-item label="初始角色">
           <el-select v-model="form.roleIds" multiple placeholder="选择加入后授予的角色" class="w-full">
-            <el-option v-for="r in roles" :key="r.id" :label="`${r.roleName} (${r.roleCode})`" :value="r.id" />
+            <el-option v-for="r in roles" :key="r.id" :label="r.roleName" :value="r.id" />
           </el-select>
         </el-form-item>
         <el-form-item v-if="form.inviteType === 'JOIN_AND_SIGN'" label="绑定待签合同">
@@ -414,7 +460,9 @@ onMounted(() => {
 
     <el-dialog v-model="qrVisible" title="邀请二维码与链接" width="420px">
       <div v-if="qrItem" class="qr-box">
-        <canvas ref="qrCanvasRef" class="qr-canvas" />
+        <div class="qr-scan-plate">
+          <canvas ref="qrCanvasRef" class="qr-canvas" />
+        </div>
         <div class="qr-url mono-text">
           {{ buildInviteUrl(qrItem) }}
         </div>
@@ -436,31 +484,24 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.page-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-}
-
 .header-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.invite-status-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.invite-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background-color: currentColor;
+  flex-shrink: 0;
 }
 
 .qr-box {
@@ -471,18 +512,27 @@ onMounted(() => {
   padding: 8px 0;
 }
 
+.qr-scan-plate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border-radius: var(--z-radius);
+  border: 1px solid var(--z-paper-border);
+  background-color: var(--z-paper-bg);
+}
+
 .qr-canvas {
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
-  padding: 6px;
-  background-color: #ffffff;
+  display: block;
 }
 
 .qr-url {
   width: 100%;
   padding: 8px 10px;
-  border-radius: 6px;
-  background-color: var(--el-fill-color-lighter);
+  border-radius: var(--z-radius-sm);
+  border: 1px solid var(--z-border);
+  background-color: var(--z-muted);
+  color: var(--z-ink-secondary);
   text-align: center;
   word-break: break-all;
 }
@@ -490,10 +540,5 @@ onMounted(() => {
 .qr-actions {
   display: flex;
   gap: 10px;
-}
-
-.mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
 }
 </style>

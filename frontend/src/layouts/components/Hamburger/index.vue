@@ -11,21 +11,35 @@ const emit = defineEmits<{
   toggleClick: []
 }>()
 
+/** 触发侧边栏折叠切换事件 */
 function toggleClick() {
   emit("toggleClick")
 }
 </script>
 
 <template>
-  <div @click="toggleClick">
+  <button
+    type="button"
+    class="hamburger-btn"
+    :aria-label="isActive ? '收起侧边栏' : '展开侧边栏'"
+    :aria-expanded="isActive"
+    @click="toggleClick"
+  >
     <el-icon :size="20" class="icon">
       <Fold v-if="isActive" />
       <Expand v-else />
     </el-icon>
-  </div>
+  </button>
 </template>
 
 <style lang="scss" scoped>
+.hamburger-btn {
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+}
+
 .icon {
   color: var(--v3-hamburger-text-color);
 }

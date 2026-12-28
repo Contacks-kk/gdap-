@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type { FormInstance, FormRules } from "element-plus"
 import { registerApi } from "@@/apis/auth"
+import loginBgImg from "@@/assets/images/login-bg.jpg"
 import ApiEndpointSetting from "@@/components/ApiEndpointSetting/index.vue"
 import { Check, Key, Lock, Phone, User } from "@element-plus/icons-vue"
 import { useUserStore } from "@/pinia/stores/user"
@@ -21,7 +22,7 @@ const redirectPath = computed(() => {
 })
 
 const isInviteRedirect = computed(() => {
-  return redirectPath.value.startsWith("/invite/")
+  return redirectPath.value.startsWith("/invite/") || redirectPath.value.startsWith("/personal/sign/")
 })
 
 const loginForm = reactive({
@@ -207,48 +208,7 @@ watch(
       <ApiEndpointSetting />
     </div>
 
-    <div class="auth-shell">
-      <section class="auth-hero">
-        <div class="hero-badge">
-          多组织 SaaS 隔离 · RBAC 精细授权 · 链上存证
-        </div>
-        <h1 class="hero-title">
-          多组织劳动合同签署与
-          <br>
-          链上可信存证平台
-        </h1>
-        <p class="hero-desc">
-          一个全局账号即可自由创建组织、接受邀请加入多企业并保留离职历史签署档案，支持模板版本发布上链、电子印章、批量发起与追加式变更存证链。
-        </p>
-
-        <div class="feature-cards">
-          <div class="feature-card">
-            <div class="feature-card-title">
-              多组织工作台无缝切换
-            </div>
-            <div class="feature-card-body">
-              浏览器标签页独立绑定 X-Org-Id 组织上下文，支持设置默认登录组织与多标签并行操作。
-            </div>
-          </div>
-          <div class="feature-card">
-            <div class="feature-card-title">
-              模板发布锚定与签署核验
-            </div>
-            <div class="feature-card-body">
-              模板版本发布即上链锚定 templateHash，签署端同步比对定稿哈希与追加式存证链。
-            </div>
-          </div>
-          <div class="feature-card">
-            <div class="feature-card-title">
-              历史档案只读隔离保留
-            </div>
-            <div class="feature-card-body">
-              成员离职后自动回收组织内部访问权，仅保留本人已签合同与历史组织只读存档。
-            </div>
-          </div>
-        </div>
-      </section>
-
+    <main class="auth-stage" :style="{ backgroundImage: `url(${loginBgImg})` }">
       <section class="auth-card-panel">
         <el-card shadow="never" class="auth-card">
           <el-alert
@@ -399,7 +359,7 @@ watch(
           </el-tabs>
         </el-card>
       </section>
-    </div>
+    </main>
   </div>
 </template>
 
@@ -412,12 +372,15 @@ watch(
 }
 
 .auth-topbar {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 12px 28px;
   border-bottom: 1px solid var(--z-border);
-  background-color: var(--z-surface);
+  background-color: var(--z-overlay-bg);
+  backdrop-filter: blur(10px);
 }
 
 .auth-brand-mini {
@@ -437,91 +400,51 @@ watch(
   }
 }
 
-.auth-shell {
+.auth-stage {
+  position: relative;
   flex: 1;
   width: 100%;
-  max-width: 1060px;
-  margin: 0 auto;
-  padding: 40px 24px;
-  display: grid;
-  grid-template-columns: 1.08fr 0.92fr;
-  gap: 48px;
+  display: flex;
   align-items: center;
+  justify-content: flex-end;
+  padding: 36px clamp(24px, 7vw, 112px);
+  background-color: var(--z-bg);
+  background-repeat: no-repeat;
+  background-size: cover;
+  background-position: left center;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(90deg, rgba(248, 250, 252, 0) 46%, rgba(248, 250, 252, 0.56) 72%, rgba(248, 250, 252, 0.8) 100%);
+  }
 
   @media (max-width: 900px) {
-    grid-template-columns: 1fr;
-    gap: 24px;
+    justify-content: center;
     padding: 24px 16px;
+    background-position: center center;
+
+    &::before {
+      background: rgba(248, 250, 252, 0.78);
+    }
   }
 }
 
-.hero-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--z-accent-text);
-  background-color: var(--z-accent-soft);
-  border: 1px solid var(--z-accent-border);
-  margin-bottom: 18px;
-}
-
-.hero-title {
-  margin: 0 0 14px;
-  font-size: 32px;
-  line-height: 1.24;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  color: var(--z-ink);
-}
-
-.hero-desc {
-  margin: 0 0 28px;
-  font-size: 14px;
-  line-height: 1.7;
-  color: var(--z-ink-muted);
-}
-
-.feature-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.feature-card {
-  padding: 14px 16px;
-  border-radius: var(--z-radius);
-  background-color: var(--z-surface);
-  border: 1px solid var(--z-border);
-  border-left: 3px solid var(--z-border-strong);
-  transition: border-color 0.15s ease;
-
-  &:hover {
-    border-left-color: var(--z-brand);
-  }
-
-  &-title {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--z-ink);
-    margin-bottom: 3px;
-  }
-
-  &-body {
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--z-ink-muted);
-  }
+.auth-card-panel {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 440px;
 }
 
 .auth-card {
-  border-radius: 12px;
+  border-radius: var(--z-radius);
   border: 1px solid var(--z-border);
-  background-color: var(--z-surface);
-  box-shadow: 0 4px 20px rgba(9, 9, 11, 0.04) !important;
+  background-color: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--el-box-shadow);
 }
 
 .auth-footnote {
@@ -532,5 +455,34 @@ watch(
   gap: 4px;
   font-size: 13px;
   color: var(--z-ink-muted);
+}
+
+:global(html.dark) .auth-page {
+  background-color: var(--z-bg);
+}
+
+:global(html.dark) .auth-topbar {
+  border-bottom-color: var(--z-border);
+  background-color: rgba(17, 24, 39, 0.86);
+}
+
+:global(html.dark) .auth-stage {
+  background-color: var(--z-bg);
+
+  &::before {
+    background: linear-gradient(90deg, rgba(11, 17, 32, 0.24) 0%, rgba(11, 17, 32, 0.66) 56%, rgba(11, 17, 32, 0.9) 100%);
+  }
+
+  @media (max-width: 900px) {
+    &::before {
+      background: rgba(11, 17, 32, 0.78);
+    }
+  }
+}
+
+:global(html.dark) .auth-card {
+  border-color: var(--z-border);
+  background-color: rgba(17, 24, 39, 0.92);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
 }
 </style>

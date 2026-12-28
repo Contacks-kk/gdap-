@@ -80,11 +80,15 @@ function handleContentFullClick() {
   <div>
     <!-- 全屏 -->
     <el-tooltip v-if="!content" effect="dark" :content="fullscreenTips" placement="bottom">
-      <SvgIcon :name="fullscreenSvgName" @click="handleFullscreenClick" class="svg-icon" />
+      <button type="button" class="screenfull-trigger" :aria-label="fullscreenTips" @click="handleFullscreenClick">
+        <SvgIcon :name="fullscreenSvgName" class="svg-icon" />
+      </button>
     </el-tooltip>
     <!-- 内容区 -->
     <el-dropdown v-else :disabled="isFullscreen">
-      <SvgIcon :name="contentLargeSvgName" class="svg-icon" />
+      <button type="button" class="screenfull-trigger" :aria-label="contentLargeTips">
+        <SvgIcon :name="contentLargeSvgName" class="svg-icon" />
+      </button>
       <template #dropdown>
         <el-dropdown-menu>
           <!-- 内容区放大 -->
@@ -102,10 +106,24 @@ function handleContentFullClick() {
 </template>
 
 <style lang="scss" scoped>
+.screenfull-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+
+  &:focus-visible {
+    outline: 2px solid var(--z-brand);
+    outline-offset: 2px;
+  }
+}
+
 .svg-icon {
   font-size: 20px;
-  &:focus {
-    outline: none;
-  }
 }
 </style>
